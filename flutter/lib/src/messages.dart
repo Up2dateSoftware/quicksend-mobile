@@ -1,0 +1,186 @@
+/// A button of a message; [number] is from 1, as the server counts them, [action] is link, copy or close.
+class MessageButton {
+  const MessageButton(this.number, this.label, this.action, this.url);
+
+  final int number;
+  final String label;
+  final String action;
+  final String? url;
+}
+
+/// A message of the customer's, shown over the app: what it says and when.
+class Message {
+  Message._({
+    required this.id,
+    required this.shape,
+    required this.position,
+    required this.title,
+    required this.body,
+    required this.image,
+    required this.code,
+    required this.buttons,
+    required this.colors,
+    required this.on,
+    required this.value,
+    required this.delay,
+    required this.left,
+    required this.every,
+    required this.next,
+  });
+
+  static Message? read(Object? value, int now) {
+    if (value is! Map<String, dynamic>) return null;
+    final id = value['id'];
+    final shape = value['shape'];
+    if (id is! int || !const ['modal', 'banner', 'full'].contains(shape)) return null;
+    String? text(String key) => value[key] is String && (value[key] as String).isNotEmpty ? value[key] as String : null;
+    int seconds(String key) => value[key] is num ? ((value[key] as num) * 1000).toInt() : 0;
+    final buttons = value['buttons'];
+    final colors = value['colors'];
+
+    return Message._(
+      id: id,
+      shape: shape as String,
+      position: text('position') ?? 'bottom',
+      title: text('title') ?? '',
+      body: text('body') ?? '',
+      image: text('image'),
+      code: text('code'),
+      buttons: [
+        for (final b in buttons is List ? buttons : const <Object?>[])
+          if (b is Map && b['label'] is String && b['action'] is String)
+            MessageButton(
+              b['n'] is int ? b['n'] as int : 1,
+              b['label'] as String,
+              b['action'] as String,
+              b['url'] is String ? b['url'] as String : null,
+            ),
+      ],
+      colors: {
+        if (colors is Map)
+          for (final MapEntry(:key, :value) in colors.entries)
+            if (key is String && value is String) key: value,
+      },
+      on: text('on') ?? 'open',
+      value: Messages.same(text('value')),
+      delay: seconds('delay'),
+      left: value['left'] is int ? value['left'] as int : null,
+      every: seconds('every'),
+      next: now + seconds('wait'),
+    );
+  }
+
+  final int id;
+
+  /// modal, banner or full.
+  final String shape;
+
+  /// Of a banner: top or bottom.
+  final String position;
+  final String title;
+  final String body;
+  final String? image;
+  final String? code;
+  final List<MessageButton> buttons;
+
+  /// background, text, button, button_text: #RRGGBB.
+  final Map<String, String> colors;
+
+  final String on; // open, screen or event
+  final String value;
+  final int delay;
+  int? left; // how many times it may still show; null: until a click
+  final int every;
+  int next; // not before
+}
+
+/// Which message shows and when: one at a time, at its moment, as often as it may. It knows nothing of
+/// the network or of the screen; the engine asks the server and tells it what happened to each.
+class Messages {
+  Messages(this._show);
+
+  static const _maxMoments = 20;
+
+  final void Function(Message message) _show;
+  List<Message> _list = [];
+  bool _loaded = false;
+
+  /// What happened before the server answered, in order.
+  List<(String, String)> _moments = [];
+  (Message, int)? _planned;
+  Message? _showing;
+  bool held = false;
+
+  Message? get showing => _showing;
+
+  static String same(String? name) => (name ?? '').trim().toLowerCase();
+
+  /// Someone else, or an opening that has to wait for what the server says now.
+  void unload({required bool keepMoments}) {
+    _loaded = false;
+    _list = [];
+    _planned = null;
+    if (!keepMoments) _moments = [];
+  }
+
+  void load(List<Message> messages, int now) {
+    _list = messages;
+    _loaded = true;
+    // A message planned before may be over, or someone else's.
+    if (!messages.any((m) => m.id == _planned?.$1.id)) _planned = null;
+    final before = _moments;
+    _moments = [];
+    for (final (on, value) in before) {
+      if (_planned == null && _showing == null) happened(on, value, now);
+    }
+  }
+
+  void happened(String on, String name, int now) {
+    final value = same(name);
+    // Gone from its screen before its time.
+    final waiting = _planned?.$1;
+    if (on == 'screen' && waiting != null && waiting.on == 'screen' && waiting.value != value) _planned = null;
+    if (!_loaded) {
+      _moments.add((on, value));
+      if (_moments.length > _maxMoments) _moments.removeAt(0);
+
+      return;
+    }
+    if (_planned != null || _showing != null) return;
+    for (final m in _list) {
+      if (m.on == on && (on == 'open' || m.value == value) && (m.left ?? 1) > 0 && now >= m.next) {
+        _planned = (m, now + m.delay);
+
+        return tick(now);
+      }
+    }
+  }
+
+  void tick(int now) {
+    final planned = _planned;
+    if (planned == null || held || _showing != null || now < planned.$2) return;
+    _planned = null;
+    _showing = planned.$1;
+    _show(planned.$1);
+  }
+
+  /// It is on the screen.
+  void shown(int now) {
+    for (final m in _list) {
+      if (m.id != _showing?.id) continue;
+      final left = m.left;
+      m.left = left == null ? null : left - 1;
+      m.next = now + m.every;
+    }
+  }
+
+  void gone({required bool clicked}) {
+    final id = _showing?.id;
+    if (clicked) _list = _list.where((m) => m.id != id).toList();
+    _showing = null;
+  }
+
+  void background() => _planned = null;
+
+  int? get wake => held || _showing != null ? null : _planned?.$2;
+}

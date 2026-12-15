@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quicksend/src/engine.dart';
+import 'package:quicksend/src/messages.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -46,6 +47,8 @@ class _Runner {
   _Request? looked;
   List<String> ids = [];
   final Map<String, String> visitors = {};
+  final Map<String, String> uids = {};
+  final List<Message> shows = [];
   late Engine engine;
 
   void open() {
@@ -60,6 +63,7 @@ class _Runner {
       save: (state) => saved = state?.write(),
       send: (path, body, done) => requests.add(_Request(path, jsonDecode(body) as Json, done)),
       log: (_) {},
+      show: options['messages'] == true ? shows.add : null,
     );
   }
 
@@ -84,6 +88,8 @@ class _Runner {
         final status = answer['status'] as int;
         final body = (answer['body'] as String?) ?? (status == 200 ? '{"accepted":1,"refused":[]}' : '');
         looked!.done(Answer(status, body: body, retryAfter: answer['retryAfter'] as num?));
+      } else if (of.containsKey('shows')) {
+        show(of['shows'] as Json?);
       } else if (of.containsKey('sent')) {
         sent(of['sent'] as Json?);
       } else {
@@ -113,6 +119,20 @@ class _Runner {
         engine.consent(args['given'] as bool);
       case 'flush':
         engine.flush();
+      case 'foreground':
+        engine.foreground();
+      case 'background':
+        engine.background();
+      case 'hold':
+        engine.hold(args['on'] as bool);
+      case 'shown':
+        engine.shown();
+      case 'clicked':
+        engine.clicked(args['button'] as int);
+      case 'closed':
+        engine.closed();
+      case 'dropped':
+        engine.dropped();
       case 'setPush':
         final kind = args.containsKey('fid') ? 'fid' : 'token';
         engine.setPush(kind, args[kind] as String, enabled: (args['enabled'] as bool?) ?? true);
@@ -121,6 +141,14 @@ class _Runner {
       default:
         fail('step $step: unknown call $name');
     }
+  }
+
+  void show(Json? expected) {
+    if (expected == null) return equal([for (final m in shows) m.id], <int>[], 'nothing shown');
+    expect(shows, isNotEmpty, reason: 'step $step: nothing was shown');
+    final message = shows.removeAt(0);
+    fields(expected, {'id': message.id, 'title': message.title, 'shape': message.shape}, 'shows');
+    equal(shows.length, 0, 'one at a time');
   }
 
   void sent(Json? expected) {
@@ -140,6 +168,17 @@ class _Runner {
       }
     }
     fields((expected['body'] as Json?) ?? const {}, request.body, 'body');
+    final told = ((request.body['seen'] as List<dynamic>?) ?? const <dynamic>[]).cast<Json>();
+    final tell = ((expected['seen'] as List<dynamic>?) ?? const <dynamic>[]).cast<Json>();
+    equal(told.length, tell.length, 'seen');
+    for (final (i, want) in tell.indexed) {
+      final alias = want['uid'] as String;
+      final actual = told[i]['uid'] as String;
+      equal(actual, uids[alias] ?? actual, 'uid $alias');
+      equal(uids.keys.where((k) => uids[k] == actual).firstOrNull ?? alias, alias, 'uid $alias is another one');
+      uids[alias] = actual;
+      fields({...want}..remove('uid'), told[i], 'seen');
+    }
     final events = (request.body['events'] as List<dynamic>?)?.cast<Json>();
     final wanted = (expected['events'] as List<dynamic>?)?.cast<Json>();
     if (events == null) return expect(wanted, isNull, reason: 'step $step: no events');

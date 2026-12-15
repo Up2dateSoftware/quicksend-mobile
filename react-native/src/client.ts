@@ -1,5 +1,6 @@
 import { Engine, readPush } from './engine.ts';
 import type { Answer, AppInfo, Saved } from './engine.ts';
+import type { Message } from './messages.ts';
 
 /** AsyncStorage, or anything that keeps texts by a name. */
 export type Storage = {
@@ -8,7 +9,7 @@ export type Storage = {
     removeItem: (key: string) => Promise<unknown>;
 };
 
-export type ClientOptions = { key: string; app: AppInfo; consent: boolean; test: boolean; server: string; storage: Storage };
+export type ClientOptions = { key: string; app: AppInfo; consent: boolean; test: boolean; server: string; storage: Storage; show?: (message: Message) => void };
 
 /** The engine with a real clock, disk and network. What the app says before the disk is read waits. */
 export class Client {
@@ -47,6 +48,7 @@ export class Client {
             save: (state) => this.save(state === null ? null : JSON.stringify(state)),
             send: (path, body, done) => void this.post(path, body).then((answer) => this.safely(() => done(answer))),
             log: (message) => this.log(message),
+            show: this.options.show,
         });
         this.engine = engine;
         const early = this.early;

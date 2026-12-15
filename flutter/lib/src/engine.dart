@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'messages.dart';
+
 /// The app the events come from.
 class AppInfo {
   const AppInfo({required this.id, required this.version, required this.platform, required this.device});
@@ -42,6 +44,18 @@ class SavedDevice {
   int? sentAt;
 }
 
+/// What became of a message shown in the app, until the server knows it; [did] is shown, clicked or closed.
+class SavedSeen {
+  const SavedSeen(this.uid, this.visitor, this.id, this.did, this.at, this.button);
+
+  final String uid;
+  final String visitor;
+  final int id;
+  final String did;
+  final int at;
+  final int? button;
+}
+
 /// What stays on the disk between two openings of the app.
 class Saved {
   Saved();
@@ -61,6 +75,18 @@ class Saved {
         ..queue = [
           for (final e in (json['queue'] as List<dynamic>).cast<Map<String, dynamic>>())
             SavedEvent(e['visitor'] as String, e['id'] as String, e['at'] as int, e['json'] as String),
+        ]
+        ..seen = [
+          // Missing in what the older versions kept.
+          for (final s in ((json['seen'] ?? const <dynamic>[]) as List<dynamic>).cast<Map<String, dynamic>>())
+            SavedSeen(
+              s['uid'] as String,
+              s['visitor'] as String,
+              s['id'] as int,
+              s['did'] as String,
+              s['at'] as int,
+              s['button'] as int?,
+            ),
         ]
         ..device = device == null
             ? null
@@ -83,6 +109,7 @@ class Saved {
   String? openedUrl;
   List<SavedEvent> queue = [];
   SavedDevice? device;
+  List<SavedSeen> seen = [];
 
   String write() {
     final device = this.device;
@@ -95,6 +122,10 @@ class Saved {
       'openedUrl': openedUrl,
       'queue': [
         for (final e in queue) {'visitor': e.visitor, 'id': e.id, 'at': e.at, 'json': e.json},
+      ],
+      'seen': [
+        for (final s in seen)
+          {'uid': s.uid, 'visitor': s.visitor, 'id': s.id, 'did': s.did, 'at': s.at, 'button': s.button},
       ],
       'device': device == null
           ? null
@@ -114,9 +145,10 @@ sealed class _Call {
 }
 
 class _Event extends _Call {
-  const _Event(this.name, this.properties);
+  const _Event(this.name, this.properties, this.screen);
   final String name;
   final String? properties;
+  final String screen;
 }
 
 class _Identify extends _Call {
@@ -155,13 +187,16 @@ class Engine {
     required this.save,
     required this.send,
     required this.log,
+    // Without it, the app shows no messages.
+    void Function(Message message)? show,
   })  : _state = saved ?? Saved(),
+        _messages = show == null ? null : Messages(show),
         _waiting = !consent {
     _hurry = _state.queue.isNotEmpty;
     _work();
   }
 
-  static const _sdk = 'flutter/1.0.0';
+  static const _sdk = 'flutter/1.1.0';
   static const _batchEvents = 50;
   static const _batchBytes = 240000;
   static const _maxProperties = 8000;
@@ -171,6 +206,7 @@ class Engine {
   static const _keepFor = 7 * 86400000;
   static const _visitGap = 30 * 60000;
   static const _deviceRefresh = 7 * 86400000;
+  static const _maxSeen = 200;
   static const _retries = [5000, 30000, 120000, 600000];
   static const _unreadable = [400, 413, 422];
   static final _name = RegExp(r'^[a-z][a-z0-9_]{0,63}$');
@@ -202,10 +238,25 @@ class Engine {
   int _deviceRetryAt = 0;
   int _deviceFailures = 0;
 
+  final Messages? _messages;
+  bool _active = false; // the app is in front
+  int? _away; // since when it isn't
+  bool _asking = false;
+  bool _askHalted = false;
+  (int, String)? _asked; // when, and for whom
+  int _ttl = 0;
+  int _askRetryAt = 0;
+  int _askFailures = 0;
+  String _showingUid = '';
+  bool _telling = false;
+  bool _tellHalted = false;
+  int _tellRetryAt = 0;
+  int _tellFailures = 0;
+
   int get queued => _state.queue.length;
 
   /// A request is on its way.
-  bool get busy => _inFlight || _deviceInFlight;
+  bool get busy => _inFlight || _deviceInFlight || _telling;
 
   // What the app says
 
@@ -224,7 +275,8 @@ class Engine {
         return log('Proprietățile lui „$name” au peste 8.000 de caractere.');
       }
     }
-    _take(_Event(name, json));
+    final screen = name == 'screen_view' ? properties['screen'] : null;
+    _take(_Event(name, json, screen is String ? screen : ''));
   }
 
   void screen(String name, [Map<String, Object?> properties = const {}]) =>
@@ -268,6 +320,7 @@ class Engine {
     _held = [];
     _waiting = false;
     _refused = !given;
+    _messages?.unload(keepMoments: given);
     if (given) {
       for (final (at, call) in calls) {
         _perform(call, at);
@@ -291,7 +344,7 @@ class Engine {
   /// Sends what waits now, even after a failure.
   void flush() {
     _hurry = _state.queue.isNotEmpty;
-    _retryAt = _deviceRetryAt = 0;
+    _retryAt = _deviceRetryAt = _askRetryAt = _tellRetryAt = 0;
     _work();
   }
 
@@ -301,12 +354,200 @@ class Engine {
       if (!_waiting && !_refused && !_inFlight && !_halted && _state.queue.isNotEmpty)
         max(_hurry ? 0 : _flushAt, _retryAt),
       if (!_waiting && !_deviceInFlight && !_deviceHalted && _deviceDue) _deviceRetryAt,
+      if (_canTell) _tellRetryAt,
+      if (_canAsk) max(_askRetryAt, _askDue),
+      if (_messages?.wake case final int wake) wake,
     ];
 
     return times.isEmpty ? null : times.reduce(min);
   }
 
-  void tick() => _work();
+  void tick() {
+    _messages?.tick(now());
+    _work();
+  }
+
+  // The messages in the app
+
+  /// The app is in front. The first time, and after half an hour away, it was opened.
+  void foreground() {
+    final messages = _messages;
+    if (messages == null || _active) return;
+    _active = true;
+    final away = _away;
+    if (away == null || now() - away >= _visitGap) {
+      // What shows now is decided by what the server says now.
+      if (_canAsk && now() >= _askDue) messages.unload(keepMoments: false);
+      messages.happened('open', '', now());
+    }
+    _work();
+  }
+
+  void background() {
+    if (!_active) return;
+    _active = false;
+    _away = now();
+    _messages?.background();
+  }
+
+  /// While the customer pays, for example: what would show waits.
+  void hold(bool on) {
+    _messages?.held = on;
+    tick();
+  }
+
+  void shown() {
+    final message = _messages?.showing;
+    if (message == null) return;
+    _messages?.shown(now());
+    _showingUid = _uuid();
+    _tell(message.id, 'shown');
+  }
+
+  void clicked(int button) {
+    final message = _messages?.showing;
+    if (message == null) return;
+    _messages?.gone(clicked: true);
+    // The page or the screen it leads to is a visit that started here.
+    for (final b in message.buttons) {
+      final url = b.url;
+      if (b.number == button && b.action == 'link' && url != null) openedUrl(url);
+    }
+    _tell(message.id, 'clicked', button);
+  }
+
+  void closed() {
+    final message = _messages?.showing;
+    if (message == null) return;
+    _messages?.gone(clicked: false);
+    _tell(message.id, 'closed');
+  }
+
+  /// It could not be shown: nothing to tell, it waits for its next moment.
+  void dropped() => _messages?.gone(clicked: false);
+
+  void _tell(int id, String did, [int? button]) {
+    if (_refused) return;
+    final seen = [..._state.seen, SavedSeen(_showingUid, _state.visitor, id, did, now(), button)];
+    _state.seen = seen.sublist(max(0, seen.length - _maxSeen));
+    save(_state);
+    _work();
+  }
+
+  /// Whom the messages are for: another person, or this one once they said who they are, has others.
+  String get _whom => '${_state.visitor}|${_state.email ?? ''}|${_state.phone ?? ''}';
+
+  int get _askDue {
+    final asked = _asked;
+
+    return asked != null && asked.$2 == _whom ? asked.$1 + _ttl : 0;
+  }
+
+  /// What was shown is told first, and who they are too: the answer depends on both.
+  bool get _canAsk =>
+      _messages != null &&
+      _active &&
+      !_waiting &&
+      !_refused &&
+      !_asking &&
+      !_askHalted &&
+      _state.seen.isEmpty &&
+      !_state.queue.any((e) => e.json.contains('"e":"identify"'));
+
+  void _ask() {
+    final time = now();
+    if (!_canAsk || time < _askRetryAt || time < _askDue) return;
+    if (_state.visitor.isEmpty) {
+      _state.visitor = _newVisitor();
+      save(_state);
+    }
+    final about = _whom;
+    final asked = _asked;
+    if (asked != null && asked.$2 != about) _messages?.unload(keepMoments: true);
+    _asking = true;
+    send('/api/app/messages', jsonEncode(_phone(_state.visitor)), (answer) => _askAnswered(answer, about));
+  }
+
+  void _askAnswered(Answer answer, String about) {
+    _asking = false;
+    final reply = _read(answer.body);
+    final list = reply?['messages'];
+    if (answer.status == 200 && list is List) {
+      _askFailures = _askRetryAt = 0;
+      // Someone else took the phone meanwhile: theirs are asked for now.
+      if (about == _whom && !_refused) {
+        final ttl = reply?['ttl'];
+        _asked = (now(), about);
+        _ttl = max(60, ttl is num ? ttl.toInt() : 900) * 1000;
+        _messages?.load([
+          for (final m in list)
+            if (Message.read(m, now()) case final Message message) message,
+        ], now());
+      }
+    } else if (_unreadable.contains(answer.status) || answer.status == 403 || answer.status == 404) {
+      _askHalted = true;
+      log('Mesajele în aplicație nu s-au putut cere (${answer.status}).');
+    } else {
+      _askRetryAt = now() + _delay(_askFailures++, answer.retryAfter);
+    }
+    _work();
+  }
+
+  bool get _canTell => !_waiting && !_telling && !_tellHalted && _state.seen.isNotEmpty;
+
+  void _sendSeen() {
+    final time = now();
+    if (!_canTell || time < _tellRetryAt) return;
+    final fresh = [
+      for (final s in _state.seen)
+        if (time - s.at <= _keepFor) s,
+    ];
+    if (fresh.isEmpty) {
+      _state.seen = [];
+
+      return save(_state);
+    }
+    // A request is one visitor's.
+    final visitor = fresh.first.visitor;
+    final batch = fresh.take(_batchEvents).takeWhile((s) => s.visitor == visitor).toList();
+    _telling = true;
+    send(
+      '/api/app/messages/seen',
+      jsonEncode({
+        ..._phone(visitor),
+        'seen': [
+          for (final s in batch)
+            {'uid': s.uid, 'id': s.id, 'did': s.did, 'at': _time(s.at), if (s.button != null) 'button': s.button},
+        ],
+      }),
+      (answer) => _told(answer, batch),
+    );
+  }
+
+  void _told(Answer answer, List<SavedSeen> batch) {
+    _telling = false;
+    if ((answer.status == 200 && (_read(answer.body)?.containsKey('ok') ?? false)) ||
+        _unreadable.contains(answer.status)) {
+      _tellFailures = _tellRetryAt = 0;
+      _state.seen = _state.seen.where((s) => !batch.contains(s)).toList();
+      if (!_refused) save(_state);
+    } else if (answer.status == 403 || answer.status == 404) {
+      _tellHalted = true;
+    } else {
+      _tellRetryAt = now() + _delay(_tellFailures++, answer.retryAfter);
+    }
+    _work();
+  }
+
+  Map<String, Object?> _phone(String visitor) => {
+        'key': key,
+        'app_id': app.id,
+        'app_version': app.version,
+        'platform': app.platform,
+        'visitor': visitor,
+        'test': test,
+        'sdk': _sdk,
+      };
 
   // The calls
 
@@ -324,9 +565,12 @@ class Engine {
 
   void _perform(_Call call, int at) {
     switch (call) {
-      case _Event(:final name, :final properties):
+      case _Event(:final name, :final properties, :final screen):
         _add(name, properties, const {}, at);
         if (name == 'order') _hurry = true;
+        name == 'screen_view'
+            ? _messages?.happened('screen', screen, now())
+            : _messages?.happened('event', name, now());
       case _Identify(:final email, :final phone):
         final e = email == null ? null : _hash(email.toLowerCase());
         final p = phone == null ? null : _hash(_lastDigits(phone));
@@ -379,6 +623,7 @@ class Engine {
   }
 
   void _newPerson() {
+    _messages?.unload(keepMoments: true);
     _state
       ..visitor = _newVisitor()
       ..email = null
@@ -392,6 +637,8 @@ class Engine {
   void _work() {
     _sendEvents();
     _sendDevice();
+    _sendSeen();
+    _ask();
   }
 
   void _sendEvents() {

@@ -16,8 +16,9 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * QuickSend in an Android app: the same events as on the site, who the customer is, and the
- * phone's registration for push. Nothing here throws or waits: the work is done on its own thread.
+ * QuickSend in an Android app: the same events as on the site, who the customer is, the phone's
+ * registration for push, and the messages shown in the app. Nothing here throws or waits: the work is
+ * done on its own thread.
  *
  * ```
  * QuickSend.start(this, "CHEIA_DE_TRACKING")
@@ -122,6 +123,26 @@ public object QuickSend {
     public fun pushOpened(extras: Bundle?): String? =
         if (extras == null) null else pushOpened(listOf("qs_id", "qs_url", "url").mapNotNull { key -> extras.getString(key)?.let { key to it } }.toMap())
 
+    /** Where a message's button leads, in [setMessageLinkListener]. */
+    public fun interface MessageLinkListener {
+        /** Open the screen for it and return true; with false, Android opens the link. On the main thread. */
+        public fun open(url: String): Boolean
+    }
+
+    @Volatile
+    internal var messageLinks: MessageLinkListener? = null
+
+    /**
+     * For the links of the messages shown in the app. Without it, Android opens them: the browser for a
+     * page, the app again for its own address (magazin://…).
+     */
+    @JvmStatic
+    public fun setMessageLinkListener(listener: MessageLinkListener?) { messageLinks = listener }
+
+    /** While the customer pays or films, for example: what would show waits for `holdMessages(false)`. */
+    @JvmStatic
+    public fun holdMessages(on: Boolean) { run { it.hold(on) } }
+
     /** Sends what waits now. The SDK does it by itself; useful in tests. */
     @JvmStatic
     public fun flush() { run { it.flush() } }
@@ -146,33 +167,49 @@ private class Visible(private val client: Client) : Application.ActivityLifecycl
     private var started = 0
 
     override fun onActivityStarted(activity: Activity) {
-        if (started++ == 0) client.run { it.flush() }
+        if (started++ == 0) {
+            client.run {
+                it.flush()
+                it.foreground()
+            }
+        }
     }
 
     override fun onActivityStopped(activity: Activity) {
         started = maxOf(0, started - 1)
-        if (started == 0 && !activity.isChangingConfigurations) client.run { it.flush() }
+        if (started == 0 && !activity.isChangingConfigurations) {
+            client.run {
+                it.background()
+                it.flush()
+            }
+        }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-    override fun onActivityResumed(activity: Activity) {}
-    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityResumed(activity: Activity) = client.presenter.resumed(activity)
+    override fun onActivityPaused(activity: Activity) = client.presenter.paused(activity)
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-    override fun onActivityDestroyed(activity: Activity) {}
+    override fun onActivityDestroyed(activity: Activity) = client.presenter.destroyed(activity)
 }
 
 /** The engine with a real clock, disk and network, on its own thread; the requests on another. */
 internal class Client(
-    key: String, app: AppInfo, consent: Boolean, test: Boolean, private val server: String, private val file: File, private val write: (String) -> Unit,
+    key: String, app: AppInfo, consent: Boolean, test: Boolean, private val server: String, private val file: File,
+    /** Off in the tests, which have no screen. */
+    messages: Boolean = true,
+    private val write: (String) -> Unit,
 ) {
     private val thread = ScheduledThreadPoolExecutor(1) { Thread(it, "quicksend").apply { isDaemon = true } }
     private val network = Executors.newSingleThreadExecutor { Thread(it, "quicksend-net").apply { isDaemon = true } }
     private lateinit var engine: Engine
     private var timer: ScheduledFuture<*>? = null
+    val presenter: MessagePresenter by lazy {
+        MessagePresenter(network) { context, url -> if (QuickSend.messageLinks?.open(url) != true) MessagePresenter.open(context, url) }
+    }
 
     init {
         thread.execute {
-            engine = Engine(key, app, consent, test, Saved.read(load()), System::currentTimeMillis, ::save, ::post) { if (test) write(it) }
+            engine = Engine(key, app, consent, test, Saved.read(load()), System::currentTimeMillis, ::save, ::post, { if (test) write(it) }, if (messages) ::show else null)
             arm()
         }
     }
@@ -192,6 +229,11 @@ internal class Client(
         thread.shutdownNow()
         network.shutdownNow()
     }
+
+    /** A message's turn came: it is drawn on the main thread, and what becomes of it comes back here. */
+    private fun show(message: Message) = presenter.show(message, MessagePresenter.Answers(
+        shown = { run { it.shown() } }, clicked = { button -> run { it.clicked(button) } }, closed = { run { it.closed() } }, dropped = { run { it.dropped() } },
+    ))
 
     private fun arm() {
         timer?.cancel(false)

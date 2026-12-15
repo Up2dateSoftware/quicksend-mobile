@@ -28,9 +28,11 @@ internal class Engine(
     private val save: (Saved?) -> Unit,
     private val send: (path: String, body: String, done: (Answer) -> Unit) -> Unit,
     private val log: (String) -> Unit,
+    /** Null: the app shows no messages. */
+    show: ((Message) -> Unit)? = null,
 ) {
     private sealed class Call {
-        class Event(val name: String, val properties: String?) : Call()
+        class Event(val name: String, val properties: String?, val screen: String) : Call()
         class Identify(val email: String?, val phone: String?) : Call()
         object Reset : Call()
         class Opened(val url: String) : Call()
@@ -54,6 +56,21 @@ internal class Engine(
     private var deviceRetryAt = 0L
     private var deviceFailures = 0
 
+    private val messages = show?.let { Messages(it) }
+    private var active = false // the app is in front
+    private var away: Long? = null // since when it isn't
+    private var asking = false
+    private var askHalted = false
+    private var asked: Pair<Long, String>? = null // when, and for whom
+    private var ttl = 0L
+    private var askRetryAt = 0L
+    private var askFailures = 0
+    private var showingUid = ""
+    private var telling = false
+    private var tellHalted = false
+    private var tellRetryAt = 0L
+    private var tellFailures = 0
+
     init {
         work()
     }
@@ -61,7 +78,7 @@ internal class Engine(
     val queued: Int get() = state.queue.size
 
     /** A request is on its way. */
-    val busy: Boolean get() = inFlight || deviceInFlight
+    val busy: Boolean get() = inFlight || deviceInFlight || telling
 
     // What the app says
 
@@ -74,7 +91,7 @@ internal class Engine(
             json = Json.write(properties) ?: return log("Proprietățile lui „$name” nu se pot scrie ca JSON.")
             if (json.length > MAX_PROPERTIES) return log("Proprietățile lui „$name” au peste 8.000 de caractere.")
         }
-        take(Call.Event(name, json))
+        take(Call.Event(name, json, if (name == "screen_view") properties["screen"] as? String ?: "" else ""))
     }
 
     fun screen(name: String, properties: Map<String, Any?>) = track("screen_view", properties + ("screen" to name))
@@ -107,6 +124,7 @@ internal class Engine(
         held.clear()
         waiting = false
         refused = !given
+        messages?.unload(keepMoments = given)
         if (given) {
             calls.forEach { (at, call) -> perform(call, at) }
             return work()
@@ -130,6 +148,8 @@ internal class Engine(
         hurry = state.queue.isNotEmpty()
         retryAt = 0
         deviceRetryAt = 0
+        askRetryAt = 0
+        tellRetryAt = 0
         work()
     }
 
@@ -138,9 +158,163 @@ internal class Engine(
         get() = listOfNotNull(
             if (!waiting && !refused && !inFlight && !halted && state.queue.isNotEmpty()) maxOf(if (hurry) 0 else flushAt, retryAt) else null,
             if (!waiting && !deviceInFlight && !deviceHalted && deviceDue) deviceRetryAt else null,
+            if (canTell) tellRetryAt else null,
+            if (canAsk) maxOf(askRetryAt, askDue) else null,
+            messages?.wake,
         ).minOrNull()
 
-    fun tick() = work()
+    fun tick() {
+        messages?.tick(now())
+        work()
+    }
+
+    // The messages in the app
+
+    /** The app is in front. The first time, and after half an hour away, it was opened. */
+    fun foreground() {
+        if (messages == null || active) return
+        active = true
+        if (away.let { it == null || now() - it >= VISIT_GAP }) {
+            // What shows now is decided by what the server says now.
+            if (canAsk && now() >= askDue) messages.unload(keepMoments = false)
+            messages.happened("open", "", now())
+        }
+        work()
+    }
+
+    fun background() {
+        if (!active) return
+        active = false
+        away = now()
+        messages?.background()
+    }
+
+    /** While the customer pays, for example: what would show waits. */
+    fun hold(on: Boolean) {
+        messages?.held = on
+        tick()
+    }
+
+    fun shown() {
+        val message = messages?.showing ?: return
+        messages.shown(now())
+        showingUid = UUID.randomUUID().toString()
+        tell(message.id, "shown")
+    }
+
+    fun clicked(button: Int) {
+        val message = messages?.showing ?: return
+        messages.gone(clicked = true)
+        // The page or the screen it leads to is a visit that started here.
+        message.buttons.firstOrNull { it.number == button && it.action == "link" }?.url?.let { openedUrl(it) }
+        tell(message.id, "clicked", button)
+    }
+
+    fun closed() {
+        val message = messages?.showing ?: return
+        messages.gone(clicked = false)
+        tell(message.id, "closed")
+    }
+
+    /** It could not be shown: nothing to tell, it waits for its next moment. */
+    fun dropped() {
+        messages?.gone(clicked = false)
+    }
+
+    private fun tell(id: Int, did: String, button: Int? = null) {
+        if (refused) return
+        state.seen = (state.seen + Saved.Seen(showingUid, state.visitor, id, did, now(), button)).takeLast(MAX_SEEN)
+        save(state)
+        work()
+    }
+
+    /** Whom the messages are for: another person, or this one once they said who they are, has others. */
+    private val whom: String get() = "${state.visitor}|${state.email ?: ""}|${state.phone ?: ""}"
+
+    private val askDue: Long get() = asked?.let { (at, about) -> if (about == whom) at + ttl else 0 } ?: 0
+
+    /** What was shown is told first, and who they are too: the answer depends on both. */
+    private val canAsk: Boolean
+        get() = messages != null && active && !waiting && !refused && !asking && !askHalted && state.seen.isEmpty() && state.queue.none { "\"e\":\"identify\"" in it.json }
+
+    private fun ask() {
+        val time = now()
+        if (!canAsk || time < askRetryAt || time < askDue) return
+        if (state.visitor.isEmpty()) {
+            state.visitor = newVisitor()
+            save(state)
+        }
+        val about = whom
+        if (asked.let { it != null && it.second != about }) messages?.unload(keepMoments = true)
+        asking = true
+        send("/api/app/messages", Json.write(phone(state.visitor)) ?: "{}") { askAnswered(it, about) }
+    }
+
+    private fun askAnswered(answer: Answer, about: String) {
+        asking = false
+        val reply = Json.read(answer.body)
+        val list = reply?.optJSONArray("messages")
+        when {
+            answer.status == 200 && list != null -> {
+                askFailures = 0
+                askRetryAt = 0
+                // Someone else took the phone meanwhile: theirs are asked for now.
+                if (about == whom && !refused) {
+                    asked = now() to about
+                    ttl = maxOf(60, reply.optLong("ttl", 900)) * 1000
+                    messages?.load((0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { Message.read(it, now()) } }, now())
+                }
+            }
+            answer.status in UNREADABLE || answer.status == 403 || answer.status == 404 -> {
+                askHalted = true
+                log("Mesajele în aplicație nu s-au putut cere (${answer.status}).")
+            }
+            else -> {
+                askRetryAt = now() + delay(askFailures, answer.retryAfter)
+                askFailures++
+            }
+        }
+        work()
+    }
+
+    private val canTell: Boolean get() = !waiting && !telling && !tellHalted && state.seen.isNotEmpty()
+
+    private fun sendSeen() {
+        val time = now()
+        if (!canTell || time < tellRetryAt) return
+        val fresh = state.seen.filter { time - it.at <= KEEP_FOR }
+        // A request is one visitor's.
+        val visitor = fresh.firstOrNull()?.visitor
+        if (visitor == null) {
+            state.seen = emptyList()
+            return save(state)
+        }
+        val batch = fresh.take(BATCH_EVENTS).takeWhile { it.visitor == visitor }
+        telling = true
+        val seen = batch.map { mapOf("uid" to it.uid, "id" to it.id, "did" to it.did, "at" to time(it.at)) + (it.button?.let { button -> mapOf("button" to button) } ?: emptyMap()) }
+        send("/api/app/messages/seen", Json.write(phone(visitor) + ("seen" to seen)) ?: "{}") { told(it, batch) }
+    }
+
+    private fun told(answer: Answer, batch: List<Saved.Seen>) {
+        telling = false
+        when {
+            (answer.status == 200 && Json.read(answer.body)?.has("ok") == true) || answer.status in UNREADABLE -> {
+                tellFailures = 0
+                tellRetryAt = 0
+                state.seen = state.seen.filter { it !in batch }
+                if (!refused) save(state)
+            }
+            answer.status == 403 || answer.status == 404 -> tellHalted = true
+            else -> {
+                tellRetryAt = now() + delay(tellFailures, answer.retryAfter)
+                tellFailures++
+            }
+        }
+        work()
+    }
+
+    private fun phone(visitor: String): Map<String, Any?> =
+        mapOf("key" to key, "app_id" to app.id, "app_version" to app.version, "platform" to app.platform, "visitor" to visitor, "test" to test, "sdk" to SDK)
 
     // The calls
 
@@ -160,6 +334,7 @@ internal class Engine(
             is Call.Event -> {
                 add(call.name, call.properties, emptyList(), at)
                 if (call.name == "order") hurry = true
+                if (call.name == "screen_view") messages?.happened("screen", call.screen, now()) else messages?.happened("event", call.name, now())
             }
             is Call.Identify -> {
                 val e = call.email?.let { hash(it.lowercase(Locale.ROOT)) }
@@ -210,6 +385,7 @@ internal class Engine(
     }
 
     private fun newPerson() {
+        messages?.unload(keepMoments = true)
         state.visitor = newVisitor()
         state.email = null
         state.phone = null
@@ -222,6 +398,8 @@ internal class Engine(
     private fun work() {
         sendEvents()
         sendDevice()
+        sendSeen()
+        ask()
     }
 
     private fun sendEvents() {
@@ -332,7 +510,7 @@ internal class Engine(
     }
 
     companion object {
-        const val SDK = "kotlin/1.0.0"
+        const val SDK = "kotlin/1.1.0"
         const val BATCH_EVENTS = 50
         const val BATCH_BYTES = 240_000
         const val MAX_PROPERTIES = 8000
@@ -342,6 +520,7 @@ internal class Engine(
         const val KEEP_FOR = 7 * 86_400_000L
         const val VISIT_GAP = 30 * 60_000L
         const val DEVICE_REFRESH = 7 * 86_400_000L
+        const val MAX_SEEN = 200
         private val RETRIES = longArrayOf(5_000, 30_000, 120_000, 600_000)
         private val UNREADABLE = setOf(400, 413, 422)
         private val NAME = Regex("^[a-z][a-z0-9_]{0,63}$")

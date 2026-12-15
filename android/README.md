@@ -1,6 +1,6 @@
 # QuickSend pentru Android
 
-Evenimentele, clientul recunoscut și telefonul înregistrat pentru notificări push. Android 6+ (API 23), fără alte dependențe.
+Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație. Android 6+ (API 23), fără alte dependențe.
 
 ```kotlin
 import ro.quicksend.sdk.QuickSend
@@ -38,6 +38,16 @@ Pentru aplicațiile rămase pe tokenuri, `setPushToken(token)` din `onNewToken`.
 QuickSend.pushOpened(intent.extras)?.let { link -> /* deschide ecranul pentru link */ }
 ```
 
+## Mesaje în aplicație
+
+De la 1.1.0, mesajele scrise în QuickSend apar de la sine peste aplicație, cu Views și Compose. Spune unde duc linkurile lor:
+
+```kotlin
+QuickSend.setMessageLinkListener { url -> router.open(url) } // true: ai deschis tu ecranul; altfel, Android deschide linkul
+```
+
+Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
+
 ## Metodele
 
 | Metoda | Ce face |
@@ -51,6 +61,8 @@ QuickSend.pushOpened(intent.extras)?.let { link -> /* deschide ecranul pentru li
 | `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
 | `setPush` | înregistrează telefonul pentru notificări |
 | `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
+| `setMessageLinkListener` | unde duc linkurile mesajelor din aplicație |
+| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
 
 Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
 

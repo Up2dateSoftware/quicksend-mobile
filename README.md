@@ -1,6 +1,6 @@
 # QuickSend pentru aplicații mobile
 
-SDK-urile care trimit în [QuickSend](https://quicksend.ro) evenimentele dintr-o aplicație mobilă: ecranele, produsele văzute, coșul, comenzile. Recunosc clientul și îi înregistrează telefonul pentru notificări push.
+SDK-urile care trimit în [QuickSend](https://quicksend.ro) evenimentele dintr-o aplicație mobilă: ecranele, produsele văzute, coșul, comenzile. Recunosc clientul, îi înregistrează telefonul pentru notificări push și, de la 1.1.0, arată mesajele în aplicație scrise în QuickSend.
 
 | Pentru | Pachetul | Folderul |
 | --- | --- | --- |

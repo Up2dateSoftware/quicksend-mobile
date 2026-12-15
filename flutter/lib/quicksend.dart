@@ -1,5 +1,5 @@
-/// QuickSend in a Flutter app: the same events as on the site, who the customer is, and the phone's
-/// registration for push.
+/// QuickSend in a Flutter app: the same events as on the site, who the customer is, the phone's
+/// registration for push, and the messages shown in the app.
 library;
 
 import 'dart:convert';
@@ -10,8 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'src/client.dart';
 import 'src/engine.dart';
+import 'src/stage.dart';
 
 export 'src/client.dart' show QuickSendStorage;
+export 'src/messages_view.dart' show QuickSendMessages;
 
 enum QuickSendConsent {
   /// The user agreed, or the app doesn't have to ask.
@@ -67,10 +69,16 @@ abstract final class QuickSend {
       server: Uri.parse(server),
       storage: storage ?? _Preferences(),
       print: debugPrint,
+      show: stage.present,
     );
+    stage.open(client);
     // The app goes to the background or comes back: what waits leaves now.
-    void flush() => client.run((engine) => engine.flush());
-    _lifecycle = AppLifecycleListener(onHide: flush, onShow: flush);
+    void move({required bool front}) {
+      client.run((engine) => engine.flush());
+      stage.move(front: front);
+    }
+
+    _lifecycle = AppLifecycleListener(onHide: () => move(front: false), onShow: () => move(front: true));
   }
 
   /// The answer of the consent window. `false` deletes the visitor and what wasn't sent yet.
@@ -108,6 +116,10 @@ abstract final class QuickSend {
   /// A notification was opened: the click is counted. Gives the link to show in the app, or null when
   /// the notification isn't from QuickSend. [data] is the message's data.
   static String? pushOpened(Map<String, Object?> data) => _client?.pushOpened(data);
+
+  /// While the customer pays or films, for example: the message that would show waits for
+  /// `holdMessages(false)`.
+  static void holdMessages(bool on) => _run((engine) => engine.hold(on));
 
   /// Sends what waits now. The SDK does it by itself; useful in tests.
   static void flush() => _run((engine) => engine.flush());

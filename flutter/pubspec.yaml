@@ -1,6 +1,6 @@
 name: quicksend
-description: QuickSend în aplicațiile Flutter. Evenimente, clientul recunoscut și telefonul înregistrat pentru notificări push.
-version: 1.0.0
+description: QuickSend în aplicațiile Flutter. Evenimente, clientul recunoscut, notificări push și mesaje în aplicație.
+version: 1.1.0
 homepage: https://quicksend.ro
 documentation: https://quicksend.ro/docs/api#aplicatii
 repository: https://github.com/Up2dateSoftware/quicksend-mobile/tree/main/flutter

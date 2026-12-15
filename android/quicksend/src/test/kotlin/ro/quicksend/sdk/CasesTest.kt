@@ -41,6 +41,8 @@ private class Runner(private val case: JSONObject) {
     private var looked: Request? = null
     private var ids = emptyList<String>()
     private val visitors = HashMap<String, String>()
+    private val uids = HashMap<String, String>()
+    private val shows = ArrayDeque<Message>()
     private lateinit var engine: Engine
 
     private fun open() {
@@ -48,6 +50,7 @@ private class Runner(private val case: JSONObject) {
         engine = Engine(
             "qstestkey000000000000001", AppInfo("ro.magazin.app", "3.2.0", "ios", "mobile"), options.optString("consent") != "wait", options.optBoolean("test"),
             Saved.read(saved), { clock }, { saved = it?.write() }, { path, body, done -> requests.addLast(Request(path, JSONObject(body), done)) }, {},
+            if (options.optBoolean("messages")) { message -> shows.addLast(message) } else null,
         )
     }
 
@@ -70,6 +73,7 @@ private class Runner(private val case: JSONObject) {
                     val status = it.getInt("status")
                     looked!!.done(Answer(status, it.optString("body", if (status == 200) "{\"accepted\":1,\"refused\":[]}" else ""), if (it.has("retryAfter")) it.getDouble("retryAfter") else null))
                 }
+                item.has("shows") -> shows(item.optJSONObject("shows"))
                 item.has("sent") -> sent(item.optJSONObject("sent"))
                 else -> throw AssertionError("step $step: unknown")
             }
@@ -90,11 +94,26 @@ private class Runner(private val case: JSONObject) {
             "openedUrl" -> engine.openedUrl(text("url")!!)
             "consent" -> engine.consent(args.getBoolean("given"))
             "flush" -> engine.flush()
+            "foreground" -> engine.foreground()
+            "background" -> engine.background()
+            "hold" -> engine.hold(args.getBoolean("on"))
+            "shown" -> engine.shown()
+            "clicked" -> engine.clicked(args.getInt("button"))
+            "closed" -> engine.closed()
+            "dropped" -> engine.dropped()
             "setPush" -> engine.setPush(if (args.has("fid")) "fid" else "token", text("fid") ?: text("token")!!, args.optBoolean("enabled", true))
             "pushOpened" -> equal("returns", if (item.isNull("returns")) null else item.getString("returns"),
                 engine.pushOpened(map(args.getJSONObject("data")).mapValues { it.value.toString() }))
             else -> throw AssertionError("step $step: unknown call $name")
         }
+    }
+
+    private fun shows(expected: JSONObject?) {
+        if (expected == null) return equal("nothing shown", emptyList<Int>(), shows.map { it.id })
+        assertTrue("step $step: nothing was shown", shows.isNotEmpty())
+        val message = shows.removeFirst()
+        fields(expected, JSONObject().put("id", message.id).put("title", message.title).put("shape", message.shape), "shows")
+        equal("one at a time", 0, shows.size)
     }
 
     private fun sent(expected: JSONObject?) {
@@ -114,6 +133,18 @@ private class Runner(private val case: JSONObject) {
             }
         }
         expected.optJSONObject("body")?.let { fields(it, request.body, "body") }
+        val told = request.body.optJSONArray("seen") ?: JSONArray()
+        val tell = expected.optJSONArray("seen") ?: JSONArray()
+        equal("seen", tell.length(), told.length())
+        for (i in 0 until tell.length()) {
+            val want = JSONObject(tell.getJSONObject(i).toString())
+            val alias = want.remove("uid") as String
+            val actual = told.getJSONObject(i).getString("uid")
+            equal("uid $alias", uids[alias] ?: actual, actual)
+            equal("uid $alias is another one", alias, uids.entries.firstOrNull { it.value == actual }?.key ?: alias)
+            uids[alias] = actual
+            fields(want, told.getJSONObject(i), "seen")
+        }
         val events = request.body.optJSONArray("events") ?: return assertFalse("step $step: no events", expected.has("events"))
         val now = (0 until events.length()).map { events.getJSONObject(it).getString("id") }
         equal("different IDs", now.size, now.toSet().size)

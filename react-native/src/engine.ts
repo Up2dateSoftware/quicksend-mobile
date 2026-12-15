@@ -1,4 +1,6 @@
 import { sha256, utf8 } from './hash.ts';
+import { Messages, readMessage } from './messages.ts';
+import type { Message } from './messages.ts';
 
 export type Properties = Record<string, unknown>;
 export type PushId = { fid: string; enabled?: boolean } | { token: string; enabled?: boolean };
@@ -13,6 +15,9 @@ type QueuedEvent = { visitor: string; id: string; at: number; json: string };
 /** `sent` is what the server knows about it (deviceSignature). */
 type Device = { kind: 'fid' | 'token'; id: string; enabled: boolean; sent?: string; sentAt?: number };
 
+/** What became of a message shown in the app, until the server knows it. */
+type Seen = { uid: string; visitor: string; id: number; did: 'shown' | 'clicked' | 'closed'; at: number; button?: number };
+
 /** What stays on the disk between two openings of the app. */
 export type Saved = {
     visitor: string;
@@ -22,10 +27,12 @@ export type Saved = {
     openedUrl?: string;
     queue: QueuedEvent[];
     device?: Device;
+    /** Missing in what the older versions kept. */
+    seen?: Seen[];
 };
 
 type Call =
-    | { do: 'event'; name: string; properties?: string }
+    | { do: 'event'; name: string; properties?: string; screen: string }
     | { do: 'identify'; email?: string; phone?: string }
     | { do: 'reset' }
     | { do: 'opened'; url: string }
@@ -41,9 +48,11 @@ export type World = {
     save: (saved: Saved | null) => void;
     send: (path: string, body: string, done: (answer: Answer) => void) => void;
     log: (message: string) => void;
+    /** Without it, the app shows no messages. */
+    show?: (message: Message) => void;
 };
 
-const SDK = 'react-native/1.0.0';
+const SDK = 'react-native/1.1.0';
 const BATCH_EVENTS = 50;
 const BATCH_BYTES = 240_000;
 const MAX_PROPERTIES = 8000;
@@ -53,6 +62,7 @@ const FLUSH_AFTER = 10_000;
 const KEEP_FOR = 7 * 86_400_000;
 const VISIT_GAP = 30 * 60_000;
 const DEVICE_REFRESH = 7 * 86_400_000;
+const MAX_SEEN = 200;
 const RETRIES = [5_000, 30_000, 120_000, 600_000];
 const UNREADABLE = [400, 413, 422];
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
@@ -82,11 +92,27 @@ export class Engine {
     private deviceRetryAt = 0;
     private deviceFailures = 0;
 
+    private messages: Messages | null;
+    private active = false; // the app is in front
+    private away: number | null = null; // since when it isn't
+    private asking = false;
+    private askHalted = false;
+    private asked: { at: number; whom: string } | null = null;
+    private ttl = 0;
+    private askRetryAt = 0;
+    private askFailures = 0;
+    private showingUid = '';
+    private telling = false;
+    private tellHalted = false;
+    private tellRetryAt = 0;
+    private tellFailures = 0;
+
     constructor(world: World) {
         this.world = world;
         this.state = world.saved ?? { visitor: '', queue: [] };
         this.waiting = !world.consent;
         this.hurry = this.state.queue.length > 0;
+        this.messages = world.show ? new Messages(world.show) : null;
         this.work();
     }
 
@@ -96,7 +122,7 @@ export class Engine {
 
     /** A request is on its way. */
     get busy(): boolean {
-        return this.inFlight || this.deviceInFlight;
+        return this.inFlight || this.deviceInFlight || this.telling;
     }
 
     // What the app says
@@ -112,7 +138,7 @@ export class Engine {
         if (json.length > MAX_PROPERTIES) {
             return this.world.log(`Proprietățile lui „${name}” au peste 8.000 de caractere.`);
         }
-        this.take({ do: 'event', name, properties: json === '{}' ? undefined : json });
+        this.take({ do: 'event', name, properties: json === '{}' ? undefined : json, screen: typeof properties.screen === 'string' ? properties.screen : '' });
     }
 
     screen(name: string, properties: Properties = {}): void {
@@ -161,6 +187,7 @@ export class Engine {
         this.held = [];
         this.waiting = false;
         this.refused = !given;
+        this.messages?.unload(given);
         if (given) {
             calls.forEach(({ at, call }) => this.perform(call, at));
 
@@ -183,7 +210,7 @@ export class Engine {
     /** Sends what waits now, even after a failure. */
     flush(): void {
         this.hurry = this.state.queue.length > 0;
-        this.retryAt = this.deviceRetryAt = 0;
+        this.retryAt = this.deviceRetryAt = this.askRetryAt = this.tellRetryAt = 0;
         this.work();
     }
 
@@ -196,12 +223,215 @@ export class Engine {
         if (!this.waiting && !this.deviceInFlight && !this.deviceHalted && this.deviceDue) {
             times.push(this.deviceRetryAt);
         }
+        if (this.canTell) {
+            times.push(this.tellRetryAt);
+        }
+        if (this.canAsk) {
+            times.push(Math.max(this.askRetryAt, this.askDue));
+        }
+        const wake = this.messages?.wake ?? null;
+        if (wake !== null) {
+            times.push(wake);
+        }
 
         return times.length > 0 ? Math.min(...times) : null;
     }
 
     tick(): void {
+        this.messages?.tick(this.world.now());
         this.work();
+    }
+
+    // The messages in the app
+
+    /** The app is in front. The first time, and after half an hour away, it was opened. */
+    foreground(): void {
+        if (!this.messages || this.active) {
+            return;
+        }
+        const now = this.world.now();
+        this.active = true;
+        if (this.away === null || now - this.away >= VISIT_GAP) {
+            // What shows now is decided by what the server says now.
+            if (this.canAsk && now >= this.askDue) {
+                this.messages.unload(false);
+            }
+            this.messages.happened('open', '', now);
+        }
+        this.work();
+    }
+
+    background(): void {
+        if (this.active) {
+            this.active = false;
+            this.away = this.world.now();
+            this.messages?.background();
+        }
+    }
+
+    /** While the customer pays, for example: what would show waits. */
+    hold(on: boolean): void {
+        if (this.messages) {
+            this.messages.held = on;
+            this.tick();
+        }
+    }
+
+    shown(): void {
+        const message = this.messages?.showing;
+        if (message) {
+            this.messages!.shown(this.world.now());
+            this.showingUid = uuid();
+            this.tell(message.id, 'shown');
+        }
+    }
+
+    clicked(button: number): void {
+        const message = this.messages?.showing;
+        if (message) {
+            this.messages!.gone(true);
+            // The page or the screen it leads to is a visit that started here.
+            const link = message.buttons.find((b) => b.n === button && b.action === 'link')?.url;
+            if (link) {
+                this.openedUrl(link);
+            }
+            this.tell(message.id, 'clicked', button);
+        }
+    }
+
+    closed(): void {
+        const message = this.messages?.showing;
+        if (message) {
+            this.messages!.gone(false);
+            this.tell(message.id, 'closed');
+        }
+    }
+
+    /** It could not be shown: nothing to tell, it waits for its next moment. */
+    dropped(): void {
+        this.messages?.gone(false);
+    }
+
+    private tell(id: number, did: Seen['did'], button?: number): void {
+        if (this.refused) {
+            return;
+        }
+        this.state.seen = [...(this.state.seen ?? []), { uid: this.showingUid, visitor: this.state.visitor, id, did, at: this.world.now(), button }].slice(-MAX_SEEN);
+        this.world.save(this.state);
+        this.work();
+    }
+
+    /** Whom the messages are for: another person, or this one once they said who they are, has others. */
+    private get whom(): string {
+        return `${this.state.visitor}|${this.state.email ?? ''}|${this.state.phone ?? ''}`;
+    }
+
+    private get askDue(): number {
+        return this.asked?.whom === this.whom ? this.asked.at + this.ttl : 0;
+    }
+
+    /** What was shown is told first, and who they are too: the answer depends on both. */
+    private get canAsk(): boolean {
+        return (
+            this.messages !== null &&
+            this.active &&
+            !this.waiting &&
+            !this.refused &&
+            !this.asking &&
+            !this.askHalted &&
+            !this.state.seen?.length &&
+            !this.state.queue.some((e) => e.json.includes('"e":"identify"'))
+        );
+    }
+
+    private ask(): void {
+        const now = this.world.now();
+        if (!this.canAsk || now < this.askRetryAt || now < this.askDue) {
+            return;
+        }
+        if (!this.state.visitor) {
+            this.state.visitor = newVisitor();
+            this.world.save(this.state);
+        }
+        const about = this.whom;
+        if (this.asked && this.asked.whom !== about) {
+            this.messages?.unload(true);
+        }
+        this.asking = true;
+        this.world.send('/api/app/messages', JSON.stringify(this.phone(this.state.visitor)), (answer) => this.askAnswered(answer, about));
+    }
+
+    private askAnswered(answer: Answer, about: string): void {
+        this.asking = false;
+        const reply = read(answer.body);
+        if (answer.status === 200 && Array.isArray(reply?.messages)) {
+            this.askFailures = this.askRetryAt = 0;
+            // Someone else took the phone meanwhile: theirs are asked for now.
+            if (about === this.whom && !this.refused) {
+                const now = this.world.now();
+                this.asked = { at: now, whom: about };
+                this.ttl = Math.max(60, Number(reply.ttl) || 900) * 1000;
+                this.messages?.load(reply.messages.map((m: unknown) => readMessage(m, now)).filter((m) => m !== null), now);
+            }
+        } else if (UNREADABLE.includes(answer.status) || answer.status === 403 || answer.status === 404) {
+            this.askHalted = true;
+            this.world.log(`Mesajele în aplicație nu s-au putut cere (${answer.status}).`);
+        } else {
+            this.askRetryAt = this.world.now() + delay(this.askFailures++, answer.retryAfter);
+        }
+        this.work();
+    }
+
+    private get canTell(): boolean {
+        return !this.waiting && !this.telling && !this.tellHalted && !!this.state.seen?.length;
+    }
+
+    private sendSeen(): void {
+        const { state, world } = this;
+        const now = world.now();
+        if (!this.canTell || now < this.tellRetryAt) {
+            return;
+        }
+        const fresh = (state.seen ?? []).filter((s) => now - s.at <= KEEP_FOR);
+        // A request is one visitor's.
+        const visitor = fresh[0]?.visitor;
+        if (visitor === undefined) {
+            state.seen = undefined;
+
+            return world.save(state);
+        }
+        const other = fresh.findIndex((s) => s.visitor !== visitor);
+        const batch = fresh.slice(0, Math.min(BATCH_EVENTS, other < 0 ? fresh.length : other));
+        this.telling = true;
+        world.send(
+            '/api/app/messages/seen',
+            JSON.stringify({ ...this.phone(visitor), seen: batch.map(({ uid, id, did, at, button }) => ({ uid, id, did, at: new Date(at).toISOString(), button })) }),
+            (answer) => this.told(answer, new Set(batch)),
+        );
+    }
+
+    private told(answer: Answer, batch: Set<Seen>): void {
+        this.telling = false;
+        const reply = read(answer.body);
+        if ((answer.status === 200 && reply && 'ok' in reply) || UNREADABLE.includes(answer.status)) {
+            this.tellFailures = this.tellRetryAt = 0;
+            const left = (this.state.seen ?? []).filter((s) => !batch.has(s));
+            this.state.seen = left.length > 0 ? left : undefined;
+            if (!this.refused) {
+                this.world.save(this.state);
+            }
+        } else if (answer.status === 403 || answer.status === 404) {
+            this.tellHalted = true;
+        } else {
+            this.tellRetryAt = this.world.now() + delay(this.tellFailures++, answer.retryAfter);
+        }
+        this.work();
+    }
+
+    private phone(visitor: string): Record<string, unknown> {
+        const { key, app, test } = this.world;
+
+        return { key, app_id: app.id, app_version: app.version, platform: app.platform, visitor, test, sdk: SDK };
     }
 
     // The calls
@@ -228,6 +458,11 @@ export class Engine {
             case 'event':
                 this.add(call.name, call.properties, {}, at);
                 this.hurry = this.hurry || call.name === 'order';
+                if (call.name === 'screen_view') {
+                    this.messages?.happened('screen', call.screen, this.world.now());
+                } else {
+                    this.messages?.happened('event', call.name, this.world.now());
+                }
                 break;
             case 'identify': {
                 const email = call.email && sha256(call.email.toLowerCase());
@@ -289,6 +524,7 @@ export class Engine {
     }
 
     private newPerson(): void {
+        this.messages?.unload(true);
         this.state.visitor = newVisitor();
         this.state.email = this.state.phone = this.state.openedUrl = undefined;
         this.state.lastEvent = undefined;
@@ -299,6 +535,8 @@ export class Engine {
     private work(): void {
         this.sendEvents();
         this.sendDevice();
+        this.sendSeen();
+        this.ask();
     }
 
     private sendEvents(): void {

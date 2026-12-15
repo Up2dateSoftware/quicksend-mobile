@@ -3,7 +3,10 @@ import { AppState, Dimensions, Platform } from 'react-native';
 import { Client } from './client.ts';
 import type { Storage } from './client.ts';
 import type { Properties, PushId } from './engine.ts';
+import { stage } from './stage.ts';
 
+export { QuickSendMessages } from './QuickSendMessages.tsx';
+export type { QuickSendMessagesProps } from './QuickSendMessages.tsx';
 export type { Properties, PushId, Storage };
 
 export type StartOptions = {
@@ -51,8 +54,9 @@ function copy(properties: Properties | undefined): Properties | undefined {
 }
 
 /**
- * QuickSend in a React Native app: the same events as on the site, who the customer is, and the
- * phone's registration for push. Nothing here throws or has to be awaited.
+ * QuickSend in a React Native app: the same events as on the site, who the customer is, the phone's
+ * registration for push, and, with <QuickSendMessages />, the messages shown in the app. Nothing here
+ * throws or has to be awaited.
  *
  *     QuickSend.start({ key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0' });
  *     QuickSend.screen('Produs', { product_id: '755' });
@@ -72,12 +76,15 @@ export const QuickSend = {
             test: options.test ?? false,
             server: (options.server ?? 'https://quicksend.ro').replace(/\/$/, ''),
             storage: options.storage ?? AsyncStorage,
+            show: stage.present,
         });
         client = started;
+        stage.open(started);
         // The app goes to the background or comes back: what waits leaves now.
         AppState.addEventListener('change', (state) => {
             if (state === 'background' || state === 'active') {
                 started.run((engine) => engine.flush());
+                stage.move(state === 'active');
             }
         });
     },
@@ -132,6 +139,11 @@ export const QuickSend = {
      */
     pushOpened(data: Record<string, unknown> | null | undefined): string | null {
         return client?.pushOpened(data) ?? null;
+    },
+
+    /** While the customer pays or films, for example: the message that would show waits for `holdMessages(false)`. */
+    holdMessages(on: boolean): void {
+        run((engine) => engine.hold(on));
     },
 
     /** Sends what waits now. The SDK does it by itself; useful in tests. */

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Engine } from '../src/engine.ts';
 import type { Answer, Properties } from '../src/engine.ts';
 import { sha256 } from '../src/hash.ts';
+import type { Message } from '../src/messages.ts';
 
 /* cases.json: what every mobile SDK does, step by step. */
 type Json = Record<string, any>;
@@ -31,6 +32,8 @@ function runCase(item: Json): void {
     let looked: Request | undefined;
     let ids: string[] = [];
     const visitors = new Map<string, string>();
+    const uids = new Map<string, string>();
+    const shows: Message[] = [];
     const options: Json = item.start ?? {};
     const equal = (actual: unknown, wanted: unknown, what: string) => assert.deepEqual(actual, wanted, `step ${step}: ${what}`);
 
@@ -47,6 +50,7 @@ function runCase(item: Json): void {
             save: (state) => (saved = state === null ? null : JSON.stringify(state)),
             send: (path, body, done) => requests.push({ path, body: JSON.parse(body), done }),
             log: () => undefined,
+            show: options.messages ? (message) => void shows.push(message) : undefined,
         });
     };
     let engine = open();
@@ -84,6 +88,16 @@ function runCase(item: Json): void {
             }
         }
         fields(expected.body ?? {}, request.body, 'body');
+        const told: Json[] = request.body.seen ?? [];
+        const tell: Json[] = expected.seen ?? [];
+        equal(told.length, tell.length, 'seen');
+        tell.forEach(({ uid, ...want }, i) => {
+            const actual = told[i]!.uid as string;
+            equal(actual, uids.get(uid) ?? actual, `uid ${uid}`);
+            equal([...uids].find(([, v]) => v === actual)?.[0] ?? uid, uid, `uid ${uid} is another one`);
+            uids.set(uid, actual);
+            fields(want, told[i]!, 'seen');
+        });
         const events: Json[] | undefined = request.body.events;
         if (!events) {
             return assert.ok(!expected.events, `step ${step}: no events`);
@@ -115,6 +129,13 @@ function runCase(item: Json): void {
             openedUrl: () => engine.openedUrl(args.url),
             consent: () => engine.consent(args.given),
             flush: () => engine.flush(),
+            foreground: () => engine.foreground(),
+            background: () => engine.background(),
+            hold: () => engine.hold(args.on),
+            shown: () => engine.shown(),
+            clicked: () => engine.clicked(args.button),
+            closed: () => engine.closed(),
+            dropped: () => engine.dropped(),
             setPush: () => engine.setPush(args as { fid: string }),
             pushOpened: () => equal(engine.pushOpened(args.data), of.returns, 'returns'),
         };
@@ -140,6 +161,15 @@ function runCase(item: Json): void {
         } else if (of.answer) {
             const { status, body, retryAfter } = of.answer;
             looked!.done({ status, body: body ?? (status === 200 ? '{"accepted":1,"refused":[]}' : ''), retryAfter });
+        } else if ('shows' in of) {
+            if (of.shows === null) {
+                equal(shows, [], 'nothing shown');
+            } else {
+                const message = shows.shift();
+                assert.ok(message, `step ${step}: nothing was shown`);
+                fields(of.shows, message, 'shows');
+                equal(shows.length, 0, 'one at a time');
+            }
         } else if ('sent' in of) {
             sent(of.sent);
         } else {

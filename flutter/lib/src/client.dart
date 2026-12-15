@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'engine.dart';
+import 'messages.dart';
 
 /// Where the client keeps its state: shared_preferences, or anything that keeps a text by a name.
 abstract interface class QuickSendStorage {
@@ -21,6 +22,7 @@ class Client {
     required this.server,
     required this.storage,
     required this.print,
+    this.show,
   }) {
     unawaited(_open());
   }
@@ -32,6 +34,9 @@ class Client {
   final Uri server;
   final QuickSendStorage storage;
   final void Function(String message) print;
+
+  /// Where the messages in the app are drawn.
+  final void Function(Message message)? show;
 
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   Engine? _engine;
@@ -60,6 +65,7 @@ class Client {
       save: _save,
       send: (path, body, done) => unawaited(_post(path, body).then((answer) => _safely(() => done(answer)))),
       log: _log,
+      show: show,
     );
     _engine = engine;
     final early = _early;

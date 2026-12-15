@@ -3,7 +3,9 @@
         "What every mobile SDK does (quicksend.ro/docs/api#aplicatii), run by the tests of all four: Swift, Kotlin, React Native, Flutter.",
         "The clock starts at 2026-12-14T10:00:00.000Z and moves only with `advance` (seconds). The key is qstestkey000000000000001, the app ro.magazin.app 3.2.0 on ios, mobile.",
         "Steps: `call` (with `args`, `times`, and `returns` for what it gives back); `advance`; `sent` (the next request not looked at yet: its path and what its body must have; null = there is none); `answer` (to the last request looked at: status 0 = no network); `queue` (how many events wait); `stored` (whether anything is on the disk); `restart` (the app is opened again, with the same storage).",
-        "In `sent`: `visitor` is a name, the same name the same visitor, another name another one; `events` are the batch's events, each with at least these fields (null = the field is missing): all of them, or the first ones when `count` says how many there are; `same` = the same event IDs as in the request before it; `body` are fields of the body itself."
+        "In `sent`: `visitor` is a name, the same name the same visitor, another name another one; `events` are the batch's events, each with at least these fields (null = the field is missing): all of them, or the first ones when `count` says how many there are; `same` = the same event IDs as in the request before it; `body` are fields of the body itself.",
+        "The messages in the app are on only in the cases that start with `messages`: the others must send nothing more than before. `shows` is what the app is asked to show since the last look (null = nothing), with at least these fields; `foreground`, `background`, `shown`, `clicked` (with `button`), `closed`, `dropped` (it could not be shown) and `hold` (with `on`) are calls too.",
+        "In `sent`, `seen` are the things told about the messages: `uid` is a name, as `visitor` is."
     ],
     "cases": [
         {
@@ -494,6 +496,349 @@
         {
             "name": "someone else's notification is left alone",
             "steps": [{ "call": "pushOpened", "args": { "data": { "comanda": "1001" } }, "returns": null }, { "sent": null }]
+        },
+        {
+            "name": "the messages are asked for when the app opens, and what became of one is told",
+            "start": {"messages": true},
+            "steps": [
+                {"sent": null},
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A", "body": {"key": "qstestkey000000000000001", "app_id": "ro.magazin.app", "app_version": "3.2.0", "platform": "ios", "test": false}}},
+                {"shows": null},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1, "title": "Mesaj 1", "shape": "modal"}},
+                {"sent": null},
+                {"call": "shown"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown", "at": "2026-12-14T10:00:00.000Z"}]}},
+                {"advance": 3},
+                {"call": "closed"},
+                {"sent": null},
+                {"answer": {"status": 200, "body": "{\"ok\":true}"}},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "closed", "at": "2026-12-14T10:00:03.000Z", "button": null}]}},
+                {"answer": {"status": 200, "body": "{\"ok\":true}"}},
+                {"stored": true},
+                {"sent": null},
+                {"call": "foreground"},
+                {"shows": null}
+            ]
+        },
+        {
+            "name": "a message waits for its screen, for a while, and leaves with it",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Coș\",\"delay\":5,\"left\":1,\"every\":86400,\"wait\":0},{\"id\":2,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 2\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/2?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Produs\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": null},
+                {"call": "screen", "args": {"name": "Coș"}},
+                {"advance": 4},
+                {"shows": null},
+                {"call": "screen", "args": {"name": "Acasă"}},
+                {"advance": 5},
+                {"shows": null},
+                {"call": "screen", "args": {"name": " coș "}},
+                {"advance": 5},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "after an event, as often as it may, with a pause",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":2,\"every\":3600,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "track", "args": {"name": "product_view"}},
+                {"shows": null},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"call": "closed"},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": null},
+                {"advance": 3600},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"call": "closed"},
+                {"advance": 3600},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": null}
+            ]
+        },
+        {
+            "name": "the server says how long it still has to wait",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":null,\"every\":86400,\"wait\":600}],\"ttl\":5000}"}},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": null},
+                {"advance": 600},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "clicked, it isn't shown again, and its link starts a visit",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Produs\",\"delay\":0,\"left\":null,\"every\":0,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "screen", "args": {"name": "Produs"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown"}]}},
+                {"call": "clicked", "args": {"button": 1}},
+                {"answer": {"status": 200, "body": "{\"ok\":true}"}},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "clicked", "button": 1}]}},
+                {"answer": {"status": 200, "body": "{\"ok\":true}"}},
+                {"call": "screen", "args": {"name": "Produs"}},
+                {"shows": null},
+                {"advance": 10},
+                {"sent": {"path": "/t/qstestkey000000000000001/app", "events": [{"e": "screen_view"}, {"e": "screen_view", "u": "https://magazin.ro/1?utm_medium=in-app", "start": true}]}}
+            ]
+        },
+        {
+            "name": "what happened before the answer counts, the first match wins",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"call": "screen", "args": {"name": "Produs"}},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":3,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 3\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/3?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0},{\"id\":2,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 2\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/2?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Produs\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 2}},
+                {"call": "shown"},
+                {"call": "closed"},
+                {"shows": null}
+            ]
+        },
+        {
+            "name": "one at a time",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0},{\"id\":2,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 2\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/2?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0},{\"id\":3,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 3\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/3?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": null},
+                {"call": "closed"},
+                {"shows": null},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 2}}
+            ]
+        },
+        {
+            "name": "held while the customer pays, it shows after",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":5,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "hold", "args": {"on": true}},
+                {"advance": 60},
+                {"shows": null},
+                {"call": "hold", "args": {"on": false}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "asked for again after a while, only while the app is in front; back after half an hour is another opening",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[],\"ttl\":900}"}},
+                {"advance": 899},
+                {"sent": null},
+                {"advance": 1},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[],\"ttl\":900}"}},
+                {"call": "background"},
+                {"advance": 1000},
+                {"sent": null},
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": null},
+                {"call": "background"},
+                {"advance": 1800},
+                {"call": "foreground"},
+                {"shows": null},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "in the background what was about to show is given up",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":10,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"advance": 5},
+                {"call": "background"},
+                {"advance": 5},
+                {"shows": null},
+                {"call": "foreground"},
+                {"advance": 10},
+                {"shows": null}
+            ]
+        },
+        {
+            "name": "without a network it asks again, more and more rarely",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 0}},
+                {"advance": 4},
+                {"sent": null},
+                {"advance": 1},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "<html>"}},
+                {"advance": 29},
+                {"sent": null},
+                {"advance": 1},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "an app that isn't in the list doesn't ask until it is opened again",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 403}},
+                {"advance": 5000},
+                {"sent": null},
+                {"restart": true},
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}}
+            ]
+        },
+        {
+            "name": "what is told waits for the network, also closed, and goes before the next question",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown"}]}},
+                {"answer": {"status": 0}},
+                {"call": "clicked", "args": {"button": 1}},
+                {"restart": true},
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown"}, {"uid": "a", "id": 1, "did": "clicked", "button": 1}]}},
+                {"sent": null},
+                {"answer": {"status": 200, "body": "{\"ok\":true}"}},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}}
+            ]
+        },
+        {
+            "name": "what the server can't read is dropped",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown"}]}},
+                {"answer": {"status": 422}},
+                {"advance": 60},
+                {"sent": null}
+            ]
+        },
+        {
+            "name": "a message that could not be shown is tried at its next moment",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}},
+                {"call": "dropped"},
+                {"sent": null},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "nothing is asked until the consent",
+            "start": {"messages": true, "consent": "wait"},
+            "steps": [
+                {"call": "foreground"},
+                {"call": "screen", "args": {"name": "Produs"}},
+                {"advance": 60},
+                {"sent": null},
+                {"call": "consent", "args": {"given": true}},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Produs\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}}
+            ]
+        },
+        {
+            "name": "a refused consent shows nothing and forgets what was to be told",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": {"id": 1}},
+                {"call": "shown"},
+                {"sent": {"path": "/api/app/messages/seen", "visitor": "A", "seen": [{"uid": "a", "id": 1, "did": "shown"}]}},
+                {"answer": {"status": 0}},
+                {"call": "consent", "args": {"given": false}},
+                {"stored": false},
+                {"call": "foreground"},
+                {"advance": 5000},
+                {"sent": null}
+            ]
+        },
+        {
+            "name": "someone else gets their own messages",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"call": "reset"},
+                {"sent": null},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"open\",\"value\":null,\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"shows": null},
+                {"sent": {"path": "/api/app/messages", "visitor": "B"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":2,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 2\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/2?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"screen\",\"value\":\"Produs\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "screen", "args": {"name": "Produs"}},
+                {"shows": {"id": 2}}
+            ]
+        },
+        {
+            "name": "once it is known who they are, it asks again",
+            "start": {"messages": true},
+            "steps": [
+                {"call": "foreground"},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[],\"ttl\":900}"}},
+                {"call": "identify", "args": {"email": "ana@exemplu.ro"}},
+                {"sent": {"path": "/t/qstestkey000000000000001/app", "visitor": "A"}},
+                {"sent": null},
+                {"answer": {"status": 200}},
+                {"sent": {"path": "/api/app/messages", "visitor": "A"}},
+                {"answer": {"status": 200, "body": "{\"messages\":[{\"id\":1,\"shape\":\"modal\",\"position\":\"bottom\",\"title\":\"Mesaj 1\",\"body\":\"\",\"image\":null,\"code\":null,\"buttons\":[{\"n\":1,\"label\":\"Vezi\",\"action\":\"link\",\"url\":\"https://magazin.ro/1?utm_medium=in-app\"}],\"colors\":{\"background\":\"#FFFFFF\",\"text\":\"#111827\",\"button\":\"#4F46E5\",\"button_text\":\"#FFFFFF\"},\"on\":\"event\",\"value\":\"add_to_cart\",\"delay\":0,\"left\":1,\"every\":86400,\"wait\":0}],\"ttl\":900}"}},
+                {"call": "track", "args": {"name": "add_to_cart"}},
+                {"shows": {"id": 1}}
+            ]
         }
     ]
 }

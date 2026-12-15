@@ -1,6 +1,6 @@
 # QuickSend pentru Flutter
 
-Evenimentele, clientul recunoscut și telefonul înregistrat pentru notificări push, pe iOS și Android. Doar Dart; starea se păstrează cu `shared_preferences`.
+Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație, pe iOS și Android. Doar Dart; starea se păstrează cu `shared_preferences`.
 
 ```dart
 import 'package:quicksend/quicksend.dart';
@@ -28,7 +28,20 @@ final first = await FirebaseMessaging.instance.getInitialMessage();
 if (first != null) open(QuickSend.pushOpened(first.data));
 ```
 
-Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPushToken(token)`.
+Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPushToken(token)`. Tot aici dai, pe iOS, tokenul de la Apple (`getAPNSToken()`), dacă notificările pleacă direct prin Apple.
+
+## Mesaje în aplicație
+
+De la 1.1.0, mesajele scrise în QuickSend apar peste aplicație:
+
+```dart
+runApp(QuickSendMessages(
+  onLink: (url) => router.open(url), // ecranul aplicației sau browserul, cu url_launcher
+  child: const MagazinApp(),
+));
+```
+
+Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
 
 ## Metodele
 
@@ -43,6 +56,7 @@ Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPushToken(token)`.
 | `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
 | `setPush` | înregistrează telefonul pentru notificări |
 | `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
+| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
 
 Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
 

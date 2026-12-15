@@ -1,6 +1,6 @@
 # QuickSend pentru React Native
 
-Evenimentele, clientul recunoscut și telefonul înregistrat pentru notificări push. Doar TypeScript, fără cod nativ propriu: merge și cu Expo. Starea se păstrează cu `@react-native-async-storage/async-storage`.
+Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație. Doar TypeScript, fără cod nativ propriu: merge și cu Expo. Starea se păstrează cu `@react-native-async-storage/async-storage`.
 
 ```ts
 import { QuickSend } from '@quicksend.ro/react-native';
@@ -23,7 +23,22 @@ onNotificationOpenedApp(messaging, (message) => open(QuickSend.pushOpened(messag
 getInitialNotification(messaging).then((message) => message && open(QuickSend.pushOpened(message.data)));
 ```
 
-Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPush({ token, enabled })`.
+Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPush({ token, enabled })`. Tot așa dai, pe iOS, tokenul de la Apple, dacă notificările pleacă direct prin Apple.
+
+## Mesaje în aplicație
+
+De la 1.1.0, mesajele scrise în QuickSend apar peste aplicație. Pune componenta o singură dată, ultima în ecranul principal:
+
+```tsx
+import { QuickSendMessages } from '@quicksend.ro/react-native';
+
+<View style={{ flex: 1 }}>
+    <Navigation />
+    <QuickSendMessages onLink={(url) => openScreen(url)} onCopy={(code) => Clipboard.setString(code)} />
+</View>;
+```
+
+`onLink` întoarce `true` când ai deschis tu ecranul; altfel, telefonul deschide linkul. Fără `onCopy`, butoanele care copiază codul nu apar: React Native nu are clipboard propriu. Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
 
 ## Metodele
 
@@ -38,6 +53,7 @@ Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPush({ token, enabled })`
 | `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
 | `setPush` | înregistrează telefonul pentru notificări |
 | `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
+| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
 
 Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
 

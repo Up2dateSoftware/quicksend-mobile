@@ -1,7 +1,7 @@
 {
     "name": "@quicksend.ro/react-native",
-    "version": "1.0.0",
-    "description": "QuickSend în aplicațiile React Native: evenimente, clientul recunoscut, telefonul înregistrat pentru push.",
+    "version": "1.1.0",
+    "description": "QuickSend în aplicațiile React Native: evenimente, clientul recunoscut, push și mesaje în aplicație.",
     "keywords": [
         "react-native",
         "expo",
@@ -41,11 +41,14 @@
     },
     "peerDependencies": {
         "@react-native-async-storage/async-storage": ">=1.17.0",
+        "react": ">=18.0.0",
         "react-native": ">=0.72.0"
     },
     "devDependencies": {
         "@react-native-async-storage/async-storage": "^2.2.0",
         "@types/node": "^24.0.0",
+        "@types/react": "^19.1.0",
+        "react": "^19.1.0",
         "react-native": "^0.81.0",
         "typescript": "^5.9.0"
     }
