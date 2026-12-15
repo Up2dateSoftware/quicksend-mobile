@@ -5,7 +5,7 @@ SDK-urile care trimit în [QuickSend](https://quicksend.ro) evenimentele dintr-o
 | Pentru | Pachetul | Folderul |
 | --- | --- | --- |
 | Android (Kotlin, Java) | `ro.quicksend:quicksend` pe Maven Central | [android](android) |
-| React Native și Expo | `@quicksend/react-native` pe npm | [react-native](react-native) |
+| React Native și Expo | `@quicksend.ro/react-native` pe npm | [react-native](react-native) |
 | Flutter | `quicksend` pe pub.dev | [flutter](flutter) |
 | iOS (Swift) | [quicksend-swift](https://github.com/Up2dateSoftware/quicksend-swift), prin Swift Package Manager | depozitul lui |
 

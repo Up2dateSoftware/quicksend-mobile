@@ -3,7 +3,7 @@
 Evenimentele, clientul recunoscut și telefonul înregistrat pentru notificări push. Doar TypeScript, fără cod nativ propriu: merge și cu Expo. Starea se păstrează cu `@react-native-async-storage/async-storage`.
 
 ```ts
-import { QuickSend } from '@quicksend/react-native';
+import { QuickSend } from '@quicksend.ro/react-native';
 
 QuickSend.start({ key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0' });
 

@@ -1,5 +1,5 @@
 {
-    "name": "@quicksend/react-native",
+    "name": "@quicksend.ro/react-native",
     "version": "1.0.0",
     "description": "QuickSend în aplicațiile React Native: evenimente, clientul recunoscut, telefonul înregistrat pentru push.",
     "keywords": [
