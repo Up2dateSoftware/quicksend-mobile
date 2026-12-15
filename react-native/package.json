@@ -1,0 +1,52 @@
+{
+    "name": "@quicksend/react-native",
+    "version": "1.0.0",
+    "description": "QuickSend în aplicațiile React Native: evenimente, clientul recunoscut, telefonul înregistrat pentru push.",
+    "keywords": [
+        "react-native",
+        "expo",
+        "quicksend",
+        "analytics",
+        "tracking",
+        "push-notifications",
+        "ecommerce"
+    ],
+    "license": "MIT",
+    "author": "UP2DATE (https://quicksend.ro)",
+    "homepage": "https://quicksend.ro/docs/api#aplicatii",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Up2dateSoftware/quicksend-mobile.git",
+        "directory": "react-native"
+    },
+    "bugs": {
+        "url": "https://github.com/Up2dateSoftware/quicksend-mobile/issues"
+    },
+    "main": "lib/index.js",
+    "types": "lib/index.d.ts",
+    "files": [
+        "lib",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "sideEffects": false,
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json",
+        "check": "tsc -p tsconfig.json",
+        "test": "node --test 'test/*.test.ts'",
+        "prepack": "npm run build"
+    },
+    "peerDependencies": {
+        "@react-native-async-storage/async-storage": ">=1.17.0",
+        "react-native": ">=0.72.0"
+    },
+    "devDependencies": {
+        "@react-native-async-storage/async-storage": "^2.2.0",
+        "@types/node": "^24.0.0",
+        "react-native": "^0.81.0",
+        "typescript": "^5.9.0"
+    }
+}

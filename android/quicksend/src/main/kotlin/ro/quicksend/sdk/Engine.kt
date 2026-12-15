@@ -1,0 +1,364 @@
+package ro.quicksend.sdk
+
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+/** The app the events come from. */
+internal class AppInfo(val id: String, val version: String, val platform: String, val device: String)
+
+/** What the server said; status 0 is no network, [retryAfter] is in seconds. */
+internal class Answer(val status: Int, val body: String? = null, val retryAfter: Double? = null)
+
+/**
+ * The rules of the SDK (quicksend.ro/docs/api#aplicatii), the same on every platform
+ * (cases.json): the queue, the visitor, the batches and their retries. No threads, clock, disk or
+ * network of its own: [QuickSend] gives them, and calls it from one thread only.
+ */
+internal class Engine(
+    private val key: String,
+    private val app: AppInfo,
+    consent: Boolean,
+    private val test: Boolean,
+    saved: Saved?,
+    private val now: () -> Long,
+    private val save: (Saved?) -> Unit,
+    private val send: (path: String, body: String, done: (Answer) -> Unit) -> Unit,
+    private val log: (String) -> Unit,
+) {
+    private sealed class Call {
+        class Event(val name: String, val properties: String?) : Call()
+        class Identify(val email: String?, val phone: String?) : Call()
+        object Reset : Call()
+        class Opened(val url: String) : Call()
+        class Push(val kind: String, val id: String, val enabled: Boolean) : Call()
+    }
+
+    private var state = saved ?: Saved()
+    private var waiting = !consent // the calls stay in memory
+    private var refused = false
+    private val held = ArrayDeque<Pair<Long, Call>>()
+
+    private var inFlight = false
+    private var halted = false // the server doesn't know the app or the key: until the next start
+    private var hurry = state.queue.isNotEmpty()
+    private var flushAt = 0L
+    private var retryAt = 0L
+    private var failures = 0
+
+    private var deviceInFlight = false
+    private var deviceHalted = false
+    private var deviceRetryAt = 0L
+    private var deviceFailures = 0
+
+    init {
+        work()
+    }
+
+    val queued: Int get() = state.queue.size
+
+    /** A request is on its way. */
+    val busy: Boolean get() = inFlight || deviceInFlight
+
+    // What the app says
+
+    fun track(name: String, properties: Map<String, Any?>) {
+        if (name == "identify" || !NAME.matches(name)) {
+            return log("„$name” nu poate fi numele unui eveniment: litere mici, cifre și „_”, începând cu o literă.")
+        }
+        var json: String? = null
+        if (properties.isNotEmpty()) {
+            json = Json.write(properties) ?: return log("Proprietățile lui „$name” nu se pot scrie ca JSON.")
+            if (json.length > MAX_PROPERTIES) return log("Proprietățile lui „$name” au peste 8.000 de caractere.")
+        }
+        take(Call.Event(name, json))
+    }
+
+    fun screen(name: String, properties: Map<String, Any?>) = track("screen_view", properties + ("screen" to name))
+
+    fun identify(email: String?, phone: String?) {
+        val e = email.filled()
+        val p = phone.filled()
+        if (e != null || p != null) take(Call.Identify(e, p))
+    }
+
+    fun reset() = take(Call.Reset)
+
+    fun openedUrl(url: String) = take(Call.Opened(url))
+
+    fun setPush(kind: String, id: String, enabled: Boolean) {
+        if (id.isNotEmpty()) take(Call.Push(kind, id, enabled))
+    }
+
+    /** Counts the click and gives the link of the notification; null when it isn't one of ours. */
+    fun pushOpened(data: Map<String, String>): String? {
+        val id = data["qs_id"]?.takeIf { PUSH_ID.matches(it) } ?: return null
+        send("/push/c/$id", "{}") {}
+        val link = data["qs_url"].filled() ?: data["url"].filled()
+        if (link != null) openedUrl(link)
+        return link
+    }
+
+    fun consent(given: Boolean) {
+        val calls = held.toList()
+        held.clear()
+        waiting = false
+        refused = !given
+        if (given) {
+            calls.forEach { (at, call) -> perform(call, at) }
+            return work()
+        }
+        // Only the phone's registration stays, tied to nobody: the notifications have their own permission.
+        val push = calls.mapNotNull { it.second as? Call.Push }.lastOrNull()
+        val device = push?.let { Saved.Device(it.kind, it.id, it.enabled) } ?: state.device
+        state = Saved()
+        state.device = device
+        hurry = false
+        flushAt = 0
+        retryAt = 0
+        failures = 0
+        if (device != null) state.visitor = newVisitor()
+        save(if (device == null) null else state)
+        work()
+    }
+
+    /** Sends what waits now, even after a failure. */
+    fun flush() {
+        hurry = state.queue.isNotEmpty()
+        retryAt = 0
+        deviceRetryAt = 0
+        work()
+    }
+
+    /** The moment when there is something to do (milliseconds), for the timer. */
+    val nextWake: Long?
+        get() = listOfNotNull(
+            if (!waiting && !refused && !inFlight && !halted && state.queue.isNotEmpty()) maxOf(if (hurry) 0 else flushAt, retryAt) else null,
+            if (!waiting && !deviceInFlight && !deviceHalted && deviceDue) deviceRetryAt else null,
+        ).minOrNull()
+
+    fun tick() = work()
+
+    // The calls
+
+    private fun take(call: Call) {
+        if (waiting) {
+            held.addLast(now() to call)
+            if (held.size > MAX_EVENTS) held.removeFirst()
+            return
+        }
+        if (refused && call !is Call.Push) return
+        perform(call, now())
+        work()
+    }
+
+    private fun perform(call: Call, at: Long) {
+        when (call) {
+            is Call.Event -> {
+                add(call.name, call.properties, emptyList(), at)
+                if (call.name == "order") hurry = true
+            }
+            is Call.Identify -> {
+                val e = call.email?.let { hash(it.lowercase(Locale.ROOT)) }
+                val p = call.phone?.let { hash(it.filter(Char::isDigit).takeLast(9)) }
+                // A visitor is one contact: someone else on this phone is another visitor.
+                if ((e != null && state.email != null && e != state.email) || (p != null && state.phone != null && p != state.phone)) newPerson()
+                state.email = e ?: state.email
+                state.phone = p ?: state.phone
+                add("identify", null, listOfNotNull(call.email?.let { "email" to it }, call.phone?.let { "phone" to it }), at)
+                hurry = true
+            }
+            is Call.Reset -> {
+                newPerson()
+                save(state)
+            }
+            is Call.Opened -> {
+                state.openedUrl = call.url.take(2000)
+                save(state)
+            }
+            is Call.Push -> {
+                val old = state.device
+                if (old?.id != call.id) deviceHalted = false
+                state.device = Saved.Device(call.kind, call.id, call.enabled, old?.sent, old?.sentAt)
+                if (state.visitor.isEmpty()) state.visitor = newVisitor()
+                save(state)
+            }
+        }
+    }
+
+    private fun add(name: String, properties: String?, fields: List<Pair<String, String>>, at: Long) {
+        if (state.visitor.isEmpty()) state.visitor = newVisitor()
+        val id = UUID.randomUUID().toString()
+        val json = StringBuilder("{\"id\":\"$id\",\"e\":\"$name\",\"at\":\"${time(at)}\"")
+        if (properties != null) json.append(",\"p\":").append(properties)
+        fields.forEach { (field, value) -> json.append(",\"$field\":").append(Json.quoted(value)) }
+        // identify isn't a visit: the next event starts it.
+        if (name != "identify") {
+            val url = state.openedUrl
+            val last = state.lastEvent
+            if (url != null) json.append(",\"u\":").append(Json.quoted(url))
+            if (url != null || last == null || at - last >= VISIT_GAP) json.append(",\"start\":true")
+            state.openedUrl = null
+            state.lastEvent = at
+        }
+        state.queue = (state.queue + Saved.Event(state.visitor, id, at, json.append('}').toString())).takeLast(MAX_EVENTS)
+        flushAt = now() + FLUSH_AFTER
+        save(state)
+    }
+
+    private fun newPerson() {
+        state.visitor = newVisitor()
+        state.email = null
+        state.phone = null
+        state.lastEvent = null
+        state.openedUrl = null
+    }
+
+    // The sending
+
+    private fun work() {
+        sendEvents()
+        sendDevice()
+    }
+
+    private fun sendEvents() {
+        if (waiting || refused || inFlight || halted || state.queue.isEmpty()) return
+        val time = now()
+        if (time < retryAt || !(hurry || state.queue.size >= FLUSH_COUNT || time >= flushAt)) return
+        val fresh = state.queue.filter { time - it.at <= KEEP_FOR }
+        if (fresh.size < state.queue.size) {
+            state.queue = fresh
+            save(state)
+        }
+        // A batch is one visitor's.
+        val visitor = state.queue.firstOrNull()?.visitor ?: return
+        val batch = ArrayList<Saved.Event>()
+        var size = 0
+        for (event in state.queue.take(BATCH_EVENTS)) {
+            size += event.json.toByteArray().size + 1
+            if (event.visitor != visitor || (batch.isNotEmpty() && size > BATCH_BYTES)) break
+            batch.add(event)
+        }
+        val about = Json.write(mapOf("id" to app.id, "version" to app.version, "platform" to app.platform, "device" to app.device, "sdk" to SDK))
+        hurry = true // until the queue is empty
+        inFlight = true
+        val ids = batch.map { it.id }.toSet()
+        send(
+            "/t/$key/app",
+            "{\"app\":$about,\"v\":\"$visitor\",\"sent_at\":\"${time(time)}\",\"test\":$test,\"events\":[${batch.joinToString(",") { it.json }}]}",
+        ) { eventsAnswered(it, ids) }
+    }
+
+    private fun eventsAnswered(answer: Answer, ids: Set<String>) {
+        inFlight = false
+        val reply = Json.read(answer.body)
+        when {
+            answer.status == 200 && reply?.has("accepted") == true -> {
+                reply.optJSONArray("refused")?.let { list ->
+                    for (i in 0 until list.length()) log("Eveniment refuzat: ${list.optJSONObject(i)?.optString("reason")}")
+                }
+                done(ids)
+            }
+            answer.status in UNREADABLE -> {
+                log("Serverul nu a putut citi lotul (${answer.status}): evenimentele lui s-au pierdut.")
+                done(ids)
+            }
+            answer.status == 403 || answer.status == 404 -> {
+                halted = true
+                log(if (answer.status == 403) "Aplicația ${app.id} nu e în Setări › Integrare tehnică și API." else "Cheia de tracking nu e bună sau contul e oprit.")
+            }
+            else -> {
+                retryAt = now() + delay(failures, answer.retryAfter)
+                failures++
+            }
+        }
+        work()
+    }
+
+    private fun done(ids: Set<String>) {
+        failures = 0
+        retryAt = 0
+        val left = state.queue.filter { it.id !in ids }
+        if (left.size < state.queue.size) {
+            state.queue = left
+            save(state)
+        }
+        hurry = left.isNotEmpty()
+    }
+
+    private val deviceSignature: String
+        get() = state.device?.let { "${it.kind}:${it.id}|${it.enabled}|${app.version}|${state.visitor}" } ?: ""
+
+    private val deviceDue: Boolean
+        get() = state.device?.let { it.sent != deviceSignature || now() - (it.sentAt ?: 0) >= DEVICE_REFRESH } ?: false
+
+    private fun sendDevice() {
+        val device = state.device ?: return
+        if (waiting || deviceInFlight || deviceHalted || now() < deviceRetryAt || !deviceDue) return
+        val signature = deviceSignature
+        deviceInFlight = true
+        val body = Json.write(mapOf(
+            "key" to key, device.kind to device.id, "platform" to app.platform, "enabled" to device.enabled,
+            "app_id" to app.id, "app_version" to app.version, "visitor" to state.visitor, "test" to test,
+        )) ?: "{}"
+        send("/api/push/devices", body) { deviceAnswered(it, signature) }
+    }
+
+    private fun deviceAnswered(answer: Answer, signature: String) {
+        deviceInFlight = false
+        when {
+            answer.status == 200 && Json.read(answer.body)?.has("ok") == true -> {
+                deviceFailures = 0
+                deviceRetryAt = 0
+                state.device?.let {
+                    it.sent = signature
+                    it.sentAt = now()
+                }
+                save(state)
+            }
+            answer.status in UNREADABLE || answer.status == 403 || answer.status == 404 -> {
+                deviceHalted = true
+                log("Telefonul nu a fost înregistrat pentru push (${answer.status}).")
+            }
+            else -> {
+                deviceRetryAt = now() + delay(deviceFailures, answer.retryAfter)
+                deviceFailures++
+            }
+        }
+        work()
+    }
+
+    companion object {
+        const val SDK = "kotlin/1.0.0"
+        const val BATCH_EVENTS = 50
+        const val BATCH_BYTES = 240_000
+        const val MAX_PROPERTIES = 8000
+        const val MAX_EVENTS = 1000
+        const val FLUSH_COUNT = 20
+        const val FLUSH_AFTER = 10_000L
+        const val KEEP_FOR = 7 * 86_400_000L
+        const val VISIT_GAP = 30 * 60_000L
+        const val DEVICE_REFRESH = 7 * 86_400_000L
+        private val RETRIES = longArrayOf(5_000, 30_000, 120_000, 600_000)
+        private val UNREADABLE = setOf(400, 413, 422)
+        private val NAME = Regex("^[a-z][a-z0-9_]{0,63}$")
+        private val PUSH_ID = Regex("^[A-Za-z0-9]{8,64}$")
+
+        private fun delay(failures: Int, retryAfter: Double?): Long =
+            maxOf(RETRIES[minOf(failures, RETRIES.size - 1)], (minOf(retryAfter ?: 0.0, 86_400.0) * 1000).toLong())
+
+        private fun newVisitor(): String = UUID.randomUUID().toString().replace("-", "")
+
+        private fun String?.filled(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+
+        private fun hash(value: String): String =
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+
+        /** 2026-12-14T10:15:02.120Z */
+        fun time(ms: Long): String =
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+    }
+}

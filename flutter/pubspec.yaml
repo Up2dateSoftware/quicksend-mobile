@@ -1,0 +1,31 @@
+name: quicksend
+description: QuickSend în aplicațiile Flutter. Evenimente, clientul recunoscut și telefonul înregistrat pentru notificări push.
+version: 1.0.0
+homepage: https://quicksend.ro
+documentation: https://quicksend.ro/docs/api#aplicatii
+repository: https://github.com/Up2dateSoftware/quicksend-mobile/tree/main/flutter
+issue_tracker: https://github.com/Up2dateSoftware/quicksend-mobile/issues
+topics:
+  - analytics
+  - tracking
+  - push-notifications
+  - ecommerce
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+platforms:
+  android:
+  ios:
+
+dependencies:
+  crypto: ^3.0.3
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.2.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter

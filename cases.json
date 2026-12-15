@@ -1,0 +1,499 @@
+{
+    "_": [
+        "What every mobile SDK does (quicksend.ro/docs/api#aplicatii), run by the tests of all four: Swift, Kotlin, React Native, Flutter.",
+        "The clock starts at 2026-12-14T10:00:00.000Z and moves only with `advance` (seconds). The key is qstestkey000000000000001, the app ro.magazin.app 3.2.0 on ios, mobile.",
+        "Steps: `call` (with `args`, `times`, and `returns` for what it gives back); `advance`; `sent` (the next request not looked at yet: its path and what its body must have; null = there is none); `answer` (to the last request looked at: status 0 = no network); `queue` (how many events wait); `stored` (whether anything is on the disk); `restart` (the app is opened again, with the same storage).",
+        "In `sent`: `visitor` is a name, the same name the same visitor, another name another one; `events` are the batch's events, each with at least these fields (null = the field is missing): all of them, or the first ones when `count` says how many there are; `same` = the same event IDs as in the request before it; `body` are fields of the body itself."
+    ],
+    "cases": [
+        {
+            "name": "an event leaves 10 seconds after the last one, with the app and the times",
+            "steps": [
+                { "call": "screen", "args": { "name": "Produs", "properties": { "product_id": "755" } } },
+                { "advance": 6 },
+                { "call": "track", "args": { "name": "add_to_cart", "properties": { "product_id": "755", "price": 12.5, "quantity": 2 } } },
+                { "advance": 9 },
+                { "sent": null },
+                { "advance": 1 },
+                {
+                    "sent": {
+                        "path": "/t/qstestkey000000000000001/app",
+                        "visitor": "A",
+                        "body": { "sent_at": "2026-12-14T10:00:16.000Z", "test": false, "app": { "id": "ro.magazin.app", "version": "3.2.0", "platform": "ios", "device": "mobile" } },
+                        "events": [
+                            { "e": "screen_view", "p": { "product_id": "755", "screen": "Produs" }, "at": "2026-12-14T10:00:00.000Z", "start": true },
+                            { "e": "add_to_cart", "p": { "product_id": "755", "price": 12.5, "quantity": 2 }, "at": "2026-12-14T10:00:06.000Z", "start": null }
+                        ]
+                    }
+                },
+                { "answer": { "status": 200 } },
+                { "queue": 0 },
+                { "advance": 60 },
+                { "sent": null }
+            ]
+        },
+        {
+            "name": "twenty events leave at once",
+            "steps": [
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } }, "times": 19 },
+                { "sent": null },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } } },
+                { "sent": { "visitor": "A", "count": 20 } },
+                { "answer": { "status": 200 } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "an order leaves at once, with what waited before it",
+            "steps": [
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1001", "total": 250 } } },
+                { "sent": { "events": [{ "e": "checkout_start" }, { "e": "order", "p": { "order_id": "1001", "total": 250 } }] } }
+            ]
+        },
+        {
+            "name": "what comes while a batch is on its way leaves after it, at most 50 at a time",
+            "steps": [
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } }, "times": 80 },
+                { "sent": { "count": 20 } },
+                { "sent": null },
+                { "answer": { "status": 200 } },
+                { "sent": { "count": 50 } },
+                { "answer": { "status": 200 } },
+                { "sent": { "count": 10 } },
+                { "answer": { "status": 200 } },
+                { "sent": null },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "without a network it tries again, more and more rarely, with the same events",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 0 } },
+                { "queue": 1 },
+                { "advance": 4 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true, "events": [{ "at": "2026-12-14T10:00:00.000Z" }], "body": { "sent_at": "2026-12-14T10:00:05.000Z" } } },
+                { "answer": { "status": 503 } },
+                { "advance": 29 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true } },
+                { "answer": { "status": 0 } },
+                { "advance": 119 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true } },
+                { "answer": { "status": 0 } },
+                { "advance": 599 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true } },
+                { "answer": { "status": 0 } },
+                { "advance": 599 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true } },
+                { "answer": { "status": 200 } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "a new event doesn't hurry the next try, flush does",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 0 } },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "2", "total": 10 } } },
+                { "sent": null },
+                { "call": "flush" },
+                { "sent": { "count": 2 } }
+            ]
+        },
+        {
+            "name": "flush with nothing waiting (the app comes back) doesn't hurry the next event",
+            "steps": [
+                { "call": "flush" },
+                { "sent": null },
+                { "call": "screen", "args": { "name": "Acasă" } },
+                { "advance": 9 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1 } }
+            ]
+        },
+        {
+            "name": "Retry-After is respected",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 429, "retryAfter": 60 } },
+                { "advance": 59 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 1, "same": true } }
+            ]
+        },
+        {
+            "name": "a 200 that isn't ours (a hotel's login page) isn't an answer",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 200, "body": "<html>Wi-Fi</html>" } },
+                { "queue": 1 },
+                { "advance": 5 },
+                { "sent": { "count": 1, "same": true } }
+            ]
+        },
+        {
+            "name": "what the server refuses leaves the queue too",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 200, "body": "{\"accepted\":0,\"refused\":[{\"id\":\"x\",\"reason\":\"prea vechi\"}]}" } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "a batch the server can't read is dropped",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 400 } },
+                { "queue": 0 },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "2", "total": 10 } } },
+                { "sent": { "events": [{ "p": { "order_id": "2", "total": 10 } }] } }
+            ]
+        },
+        {
+            "name": "an app that isn't in the list keeps its events until it is opened again",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 403 } },
+                { "advance": 3600 },
+                { "call": "flush" },
+                { "sent": null },
+                { "queue": 1 },
+                { "restart": true },
+                { "sent": { "visitor": "A", "count": 1, "same": true } },
+                { "answer": { "status": 200 } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "the visitor and the queue survive the app's closing",
+            "steps": [
+                { "call": "track", "args": { "name": "search", "properties": { "query": "șosete" } } },
+                { "queue": 1 },
+                { "restart": true },
+                { "sent": { "visitor": "A", "events": [{ "e": "search", "p": { "query": "șosete" }, "start": true }] } },
+                { "answer": { "status": 200 } },
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "advance": 10 },
+                { "sent": { "visitor": "A", "events": [{ "e": "checkout_start", "start": null }] } }
+            ]
+        },
+        {
+            "name": "identify leaves at once, in its place among the events",
+            "steps": [
+                { "call": "screen", "args": { "name": "Cont" } },
+                { "call": "identify", "args": { "email": " Ana@Exemplu.ro ", "phone": "0722 123 456" } },
+                { "sent": { "visitor": "A", "events": [{ "e": "screen_view" }, { "e": "identify", "email": "Ana@Exemplu.ro", "phone": "0722 123 456", "p": null, "start": null }] } }
+            ]
+        },
+        {
+            "name": "identify without an email or a phone does nothing",
+            "steps": [{ "call": "identify", "args": { "email": "  " } }, { "queue": 0 }, { "sent": null }]
+        },
+        {
+            "name": "the same person keeps the visitor",
+            "steps": [
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 200 } },
+                { "call": "identify", "args": { "phone": "0722123456" } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 200 } },
+                { "restart": true },
+                { "call": "identify", "args": { "email": "ANA@exemplu.ro", "phone": "+40 722 123 456" } },
+                { "sent": { "visitor": "A", "count": 1 } }
+            ]
+        },
+        {
+            "name": "another person on the same phone is another visitor, in another batch",
+            "steps": [
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 200 } },
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "call": "identify", "args": { "email": "dan@exemplu.ro" } },
+                { "sent": { "visitor": "A", "events": [{ "e": "checkout_start" }] } },
+                { "answer": { "status": 200 } },
+                { "sent": { "visitor": "B", "events": [{ "e": "identify", "email": "dan@exemplu.ro" }] } }
+            ]
+        },
+        {
+            "name": "reset makes a new visitor, whose visit starts then",
+            "steps": [
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 200 } },
+                { "call": "reset" },
+                { "call": "screen", "args": { "name": "Acasă" } },
+                { "advance": 10 },
+                { "sent": { "visitor": "B", "events": [{ "e": "screen_view", "start": true }] } },
+                { "answer": { "status": 200 } },
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "visitor": "B", "count": 1 } }
+            ]
+        },
+        {
+            "name": "a visit ends after 30 minutes without events",
+            "steps": [
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "advance": 10 },
+                { "sent": { "events": [{ "start": true }] } },
+                { "answer": { "status": 200 } },
+                { "advance": 1780 },
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "advance": 10 },
+                { "sent": { "events": [{ "start": null }] } },
+                { "answer": { "status": 200 } },
+                { "advance": 1790 },
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "advance": 10 },
+                { "sent": { "events": [{ "start": true }] } }
+            ]
+        },
+        {
+            "name": "a link that opens the app starts a visit, with its address on the next event",
+            "steps": [
+                { "call": "screen", "args": { "name": "Acasă" } },
+                { "call": "openedUrl", "args": { "url": "https://magazin.ro/p/755?utm_medium=email" } },
+                { "call": "screen", "args": { "name": "Produs" } },
+                { "call": "screen", "args": { "name": "Coș" } },
+                { "advance": 10 },
+                {
+                    "sent": {
+                        "events": [
+                            { "start": true, "u": null },
+                            { "start": true, "u": "https://magazin.ro/p/755?utm_medium=email" },
+                            { "start": null, "u": null }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "name": "nothing is kept or sent until the consent, then everything, at its own time",
+            "start": { "consent": "wait" },
+            "steps": [
+                { "call": "screen", "args": { "name": "Acasă" } },
+                { "advance": 5 },
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "advance": 60 },
+                { "call": "flush" },
+                { "sent": null },
+                { "stored": false },
+                { "call": "consent", "args": { "given": true } },
+                {
+                    "sent": {
+                        "path": "/t/qstestkey000000000000001/app",
+                        "visitor": "A",
+                        "events": [
+                            { "e": "screen_view", "at": "2026-12-14T10:00:00.000Z", "start": true },
+                            { "e": "identify", "at": "2026-12-14T10:00:05.000Z" }
+                        ]
+                    }
+                },
+                { "sent": { "path": "/api/push/devices", "visitor": "A", "body": { "fid": "fid-1" } } },
+                { "stored": true }
+            ]
+        },
+        {
+            "name": "a refused consent deletes everything, and nothing is collected after it",
+            "steps": [
+                { "call": "track", "args": { "name": "checkout_start" } },
+                { "stored": true },
+                { "call": "consent", "args": { "given": false } },
+                { "queue": 0 },
+                { "stored": false },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "advance": 60 },
+                { "sent": null },
+                { "stored": false },
+                { "call": "consent", "args": { "given": true } },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "2", "total": 10 } } },
+                { "sent": { "events": [{ "e": "order", "start": true }] } }
+            ]
+        },
+        {
+            "name": "an answer that comes after a refused consent brings nothing back",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "call": "consent", "args": { "given": false } },
+                { "answer": { "status": 0 } },
+                { "advance": 3600 },
+                { "sent": null },
+                { "stored": false }
+            ]
+        },
+        {
+            "name": "events older than 7 days are dropped",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 403 } },
+                { "advance": 345600 },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "2", "total": 10 } } },
+                { "advance": 259201 },
+                { "restart": true },
+                { "sent": { "events": [{ "p": { "order_id": "2", "total": 10 } }] } }
+            ]
+        },
+        {
+            "name": "at most 1000 events wait, the newest",
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1 } },
+                { "answer": { "status": 403 } },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } }, "times": 1000 },
+                { "queue": 1000 },
+                { "restart": true },
+                { "sent": { "count": 50, "events": [{ "e": "product_view" }] } }
+            ]
+        },
+        {
+            "name": "names and properties that can't be events are left out",
+            "steps": [
+                { "call": "track", "args": { "name": "Produs văzut" } },
+                { "call": "track", "args": { "name": "identify" } },
+                { "call": "track", "args": { "name": "" } },
+                { "call": "track", "args": { "name": "nota", "properties": { "text": "REPEAT:8000" } } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "the test mode says so",
+            "start": { "test": true },
+            "steps": [
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "count": 1, "body": { "test": true } } },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices", "visitor": "A", "body": { "test": true } } }
+            ]
+        },
+        {
+            "name": "the phone is registered for push once, with its visitor",
+            "steps": [
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                {
+                    "sent": {
+                        "path": "/api/push/devices",
+                        "visitor": "A",
+                        "body": { "key": "qstestkey000000000000001", "fid": "fid-1", "token": null, "platform": "ios", "app_id": "ro.magazin.app", "app_version": "3.2.0", "enabled": true, "test": false }
+                    }
+                },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": null },
+                { "restart": true },
+                { "call": "setPush", "args": { "fid": "fid-1", "enabled": true } },
+                { "sent": null },
+                { "call": "setPush", "args": { "fid": "fid-1", "enabled": false } },
+                { "sent": { "path": "/api/push/devices", "visitor": "A", "body": { "enabled": false } } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "call": "track", "args": { "name": "order", "properties": { "order_id": "1", "total": 10 } } },
+                { "sent": { "path": "/t/qstestkey000000000000001/app", "visitor": "A", "count": 1 } }
+            ]
+        },
+        {
+            "name": "an old Firebase token works too",
+            "steps": [{ "call": "setPush", "args": { "token": "tok-1" } }, { "sent": { "path": "/api/push/devices", "body": { "token": "tok-1", "fid": null } } }]
+        },
+        {
+            "name": "the registration is refreshed every 7 days",
+            "steps": [
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices" } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "advance": 604000 },
+                { "restart": true },
+                { "sent": null },
+                { "advance": 800 },
+                { "restart": true },
+                { "sent": { "path": "/api/push/devices", "body": { "fid": "fid-1" } } }
+            ]
+        },
+        {
+            "name": "after reset the phone belongs to the new visitor, even if the network comes later",
+            "steps": [
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices", "visitor": "A" } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "call": "reset" },
+                { "sent": { "path": "/api/push/devices", "visitor": "B" } },
+                { "answer": { "status": 0 } },
+                { "advance": 4 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "path": "/api/push/devices", "visitor": "B" } },
+                { "answer": { "status": 0 } },
+                { "restart": true },
+                { "sent": { "path": "/api/push/devices", "visitor": "B" } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "advance": 60 },
+                { "sent": null }
+            ]
+        },
+        {
+            "name": "a reset while the registration is on its way sends it again",
+            "steps": [
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices", "visitor": "A" } },
+                { "call": "reset" },
+                { "sent": null },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "sent": { "path": "/api/push/devices", "visitor": "B" } }
+            ]
+        },
+        {
+            "name": "a refused consent leaves the phone registered, tied to nobody",
+            "steps": [
+                { "call": "identify", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "visitor": "A", "count": 1 } },
+                { "answer": { "status": 200 } },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices", "visitor": "A" } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "call": "consent", "args": { "given": false } },
+                { "sent": { "path": "/api/push/devices", "visitor": "B" } }
+            ]
+        },
+        {
+            "name": "a notification that was opened is counted and gives its link",
+            "steps": [
+                {
+                    "call": "pushOpened",
+                    "args": { "data": { "qs_id": "abcdefgh12345678abcdefgh12345678", "qs_url": "https://magazin.ro/oferte?utm_medium=notification", "url": "https://quicksend.ro/push/c/abcdefgh12345678abcdefgh12345678" } },
+                    "returns": "https://magazin.ro/oferte?utm_medium=notification"
+                },
+                { "sent": { "path": "/push/c/abcdefgh12345678abcdefgh12345678" } },
+                { "call": "screen", "args": { "name": "Oferte" } },
+                { "advance": 10 },
+                { "sent": { "events": [{ "e": "screen_view", "start": true, "u": "https://magazin.ro/oferte?utm_medium=notification" }] } }
+            ]
+        },
+        {
+            "name": "someone else's notification is left alone",
+            "steps": [{ "call": "pushOpened", "args": { "data": { "comanda": "1001" } }, "returns": null }, { "sent": null }]
+        }
+    ]
+}
