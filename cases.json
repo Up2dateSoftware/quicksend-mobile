@@ -9,22 +9,22 @@
     ],
     "cases": [
         {
-            "name": "an event leaves 10 seconds after the last one, with the app and the times",
+            "name": "an event leaves 3 seconds after the first one that waits, with the app and the times",
             "steps": [
                 { "call": "screen", "args": { "name": "Produs", "properties": { "product_id": "755" } } },
-                { "advance": 6 },
+                { "advance": 2 },
+                { "sent": null },
                 { "call": "track", "args": { "name": "add_to_cart", "properties": { "product_id": "755", "price": 12.5, "quantity": 2 } } },
-                { "advance": 9 },
                 { "sent": null },
                 { "advance": 1 },
                 {
                     "sent": {
                         "path": "/t/qstestkey000000000000001/app",
                         "visitor": "A",
-                        "body": { "sent_at": "2026-12-14T10:00:16.000Z", "test": false, "app": { "id": "ro.magazin.app", "version": "3.2.0", "platform": "ios", "device": "mobile" } },
+                        "body": { "sent_at": "2026-12-14T10:00:03.000Z", "test": false, "app": { "id": "ro.magazin.app", "version": "3.2.0", "platform": "ios", "device": "mobile" } },
                         "events": [
                             { "e": "screen_view", "p": { "product_id": "755", "screen": "Produs" }, "at": "2026-12-14T10:00:00.000Z", "start": true },
-                            { "e": "add_to_cart", "p": { "product_id": "755", "price": 12.5, "quantity": 2 }, "at": "2026-12-14T10:00:06.000Z", "start": null }
+                            { "e": "add_to_cart", "p": { "product_id": "755", "price": 12.5, "quantity": 2 }, "at": "2026-12-14T10:00:02.000Z", "start": null }
                         ]
                     }
                 },
@@ -32,6 +32,40 @@
                 { "queue": 0 },
                 { "advance": 60 },
                 { "sent": null }
+            ]
+        },
+        {
+            "name": "who keeps tapping doesn't put the sending off",
+            "steps": [
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } } },
+                { "advance": 1 },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "2" } } },
+                { "advance": 1 },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "3" } } },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 3 } },
+                { "answer": { "status": 200 } },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "4" } } },
+                { "advance": 2 },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "5" } } },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 2 } },
+                { "answer": { "status": 200 } },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "a clock set back doesn't put the sending off either",
+            "steps": [
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "1" } } },
+                { "advance": -3600 },
+                { "call": "track", "args": { "name": "product_view", "properties": { "product_id": "2" } } },
+                { "advance": 2 },
+                { "sent": null },
+                { "advance": 1 },
+                { "sent": { "count": 2 } }
             ]
         },
         {
@@ -121,7 +155,7 @@
                 { "call": "flush" },
                 { "sent": null },
                 { "call": "screen", "args": { "name": "Acasă" } },
-                { "advance": 9 },
+                { "advance": 2 },
                 { "sent": null },
                 { "advance": 1 },
                 { "sent": { "count": 1 } }

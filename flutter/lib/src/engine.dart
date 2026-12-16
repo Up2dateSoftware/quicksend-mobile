@@ -196,13 +196,13 @@ class Engine {
     _work();
   }
 
-  static const _sdk = 'flutter/1.2.0';
+  static const _sdk = 'flutter/1.2.1';
   static const _batchEvents = 50;
   static const _batchBytes = 240000;
   static const _maxProperties = 8000;
   static const _maxEvents = 1000;
   static const _flushCount = 20;
-  static const _flushAfter = 10000;
+  static const _flushAfter = 3000;
   static const _keepFor = 7 * 86400000;
   static const _visitGap = 30 * 60000;
   static const _deviceRefresh = 7 * 86400000;
@@ -618,7 +618,9 @@ class Engine {
     if (_state.queue.length > _maxEvents) {
       _state.queue = _state.queue.sublist(_state.queue.length - _maxEvents);
     }
-    _flushAt = now() + _flushAfter;
+    // From the first one that waits: those after it don't put the sending off, nor does a clock set back.
+    final latest = now() + _flushAfter;
+    _flushAt = _state.queue.length == 1 ? latest : min(_flushAt, latest);
     save(_state);
   }
 

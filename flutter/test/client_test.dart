@@ -91,6 +91,18 @@ void main() {
     expect(Saved.read(storage.kept['quicksend:cheie'])!.queue, isEmpty);
   });
 
+  test('who keeps tapping is seen in about 3 seconds', () async {
+    final c = client();
+    final watch = Stopwatch()..start();
+    while (seen.isEmpty) {
+      expect(watch.elapsedMilliseconds, lessThan(5000), reason: 'timp depășit');
+      c.run((e) => e.track('product_view', {'product_id': '7'}));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    expect(watch.elapsedMilliseconds, greaterThan(2500));
+    expect((seen.first.body['events'] as List).length, greaterThan(3));
+  });
+
   test('the queue survives the app and the visitor stays; a refused consent empties the disk', () async {
     status = 403;
     final first = client()..run((e) => e.track('order', {'order_id': '1', 'total': 10}));

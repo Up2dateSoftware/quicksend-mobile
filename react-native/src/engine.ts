@@ -52,13 +52,13 @@ export type World = {
     show?: (message: Message) => void;
 };
 
-const SDK = 'react-native/1.2.0';
+const SDK = 'react-native/1.2.1';
 const BATCH_EVENTS = 50;
 const BATCH_BYTES = 240_000;
 const MAX_PROPERTIES = 8000;
 const MAX_EVENTS = 1000;
 const FLUSH_COUNT = 20;
-const FLUSH_AFTER = 10_000;
+const FLUSH_AFTER = 3_000;
 const KEEP_FOR = 7 * 86_400_000;
 const VISIT_GAP = 30 * 60_000;
 const DEVICE_REFRESH = 7 * 86_400_000;
@@ -519,7 +519,9 @@ export class Engine {
         if (state.queue.length > MAX_EVENTS) {
             state.queue = state.queue.slice(-MAX_EVENTS);
         }
-        this.flushAt = this.world.now() + FLUSH_AFTER;
+        // From the first one that waits: those after it don't put the sending off, nor does a clock set back.
+        const latest = this.world.now() + FLUSH_AFTER;
+        this.flushAt = state.queue.length === 1 ? latest : Math.min(this.flushAt, latest);
         this.world.save(state);
     }
 

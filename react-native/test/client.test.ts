@@ -65,6 +65,18 @@ test('an order said before the disk is read reaches the server and leaves the di
     assert.deepEqual(JSON.parse(kept.get('quicksend:cheie')!).queue, []);
 });
 
+test('who keeps tapping is seen in about 3 seconds', async () => {
+    const c = client();
+    const start = Date.now();
+    while (seen.length === 0) {
+        assert.ok(Date.now() - start < 5000, 'timp depășit');
+        c.run((e) => e.track('product_view', { product_id: '7' }));
+        await new Promise((done) => setTimeout(done, 400));
+    }
+    assert.ok(Date.now() - start > 2500);
+    assert.ok(seen[0]!.body.events.length > 3);
+});
+
 test('the queue survives the app and the visitor stays; a refused consent empties the disk', async () => {
     status = 403;
     const first = client();

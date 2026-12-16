@@ -73,6 +73,19 @@ class ClientTest {
     }
 
     @Test
+    fun whoKeepsTappingIsSeenInAboutThreeSeconds() {
+        val client = client()
+        val start = System.currentTimeMillis()
+        while (seen.isEmpty()) {
+            assertTrue("timp depășit", System.currentTimeMillis() - start < 5000)
+            client.run { it.track("product_view", mapOf("product_id" to "7")) }
+            Thread.sleep(400)
+        }
+        assertTrue(System.currentTimeMillis() - start > 2500)
+        assertTrue(seen[0].body.getJSONArray("events").length() > 3)
+    }
+
+    @Test
     fun theQueueSurvivesTheAppAndTheVisitorStays() {
         status = 403
         val first = client()

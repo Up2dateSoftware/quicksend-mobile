@@ -1,3 +1,7 @@
+## 1.2.1
+
+- Evenimentele pleacă la 3 secunde după primul care așteaptă. Înainte, fiecare eveniment nou amâna trimiterea cu încă 10 secunde.
+
 ## 1.2.0
 
 - Mesajele în aplicație se desenează cu tot stilul ales în QuickSend: fundal cu o culoare, în degrade sau cu imagine, font, mărimi, aliniere, colțuri, contur, umbră, butoane.

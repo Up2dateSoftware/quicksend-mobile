@@ -380,7 +380,9 @@ internal class Engine(
             state.lastEvent = at
         }
         state.queue = (state.queue + Saved.Event(state.visitor, id, at, json.append('}').toString())).takeLast(MAX_EVENTS)
-        flushAt = now() + FLUSH_AFTER
+        // From the first one that waits: those after it don't put the sending off, nor does a clock set back.
+        val latest = now() + FLUSH_AFTER
+        flushAt = if (state.queue.size == 1) latest else minOf(flushAt, latest)
         save(state)
     }
 
@@ -510,13 +512,13 @@ internal class Engine(
     }
 
     companion object {
-        const val SDK = "kotlin/1.2.0"
+        const val SDK = "kotlin/1.2.1"
         const val BATCH_EVENTS = 50
         const val BATCH_BYTES = 240_000
         const val MAX_PROPERTIES = 8000
         const val MAX_EVENTS = 1000
         const val FLUSH_COUNT = 20
-        const val FLUSH_AFTER = 10_000L
+        const val FLUSH_AFTER = 3_000L
         const val KEEP_FOR = 7 * 86_400_000L
         const val VISIT_GAP = 30 * 60_000L
         const val DEVICE_REFRESH = 7 * 86_400_000L
