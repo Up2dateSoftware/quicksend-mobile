@@ -1,6 +1,41 @@
 /** `n` is from 1, as the server counts them. */
 export type MessageButton = { n: number; label: string; action: 'link' | 'copy' | 'close'; url?: string };
 
+/** How a message looks, worked out by the server: colours as #RRGGBB, sizes in points. */
+export type MessageStyle = {
+    background: string;
+    /** At the bottom, when it goes from one colour to another. */
+    background_to: string | null;
+    background_image: string | null;
+    /** How much of `background` is over the picture, in percent. */
+    veil: number;
+    title: string;
+    text: string;
+    /** A family of the phone or of the app; null: the phone's own. */
+    font: string | null;
+    title_size: number;
+    body_size: number;
+    weight: number;
+    align: 'left' | 'center' | 'right';
+    radius: number;
+    border: number;
+    border_color: string;
+    /** Of a banner. */
+    shadow: 'none' | 'soft' | 'strong';
+    padding: number;
+    overlay: string;
+    overlay_opacity: number;
+    close: string;
+    code_border: string;
+    button: string;
+    button_text: string;
+    /** 999: round. */
+    button_radius: number;
+    second_background: string | null;
+    second_text: string;
+    second_border: string | null;
+};
+
 /** A message of the customer's, shown over the app: what it says and when. */
 export type Message = {
     id: number;
@@ -12,7 +47,7 @@ export type Message = {
     image: string | null;
     code: string | null;
     buttons: MessageButton[];
-    colors: { background: string; text: string; button: string; button_text: string };
+    style: MessageStyle;
 };
 
 type Timed = Message & {
@@ -29,12 +64,58 @@ const MAX_MOMENTS = 20;
 const same = (name: unknown) => (typeof name === 'string' ? name.trim().toLowerCase() : '');
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
+const STYLE: MessageStyle = {
+    background: '#FFFFFF',
+    background_to: null,
+    background_image: null,
+    veil: 0,
+    title: '#111827',
+    text: '#111827',
+    font: null,
+    title_size: 20,
+    body_size: 16,
+    weight: 600,
+    align: 'center',
+    radius: 20,
+    border: 0,
+    border_color: '#CFD1D4',
+    shadow: 'soft',
+    padding: 22,
+    overlay: '#000000',
+    overlay_opacity: 45,
+    close: '#111827',
+    code_border: '#94979E',
+    button: '#111827',
+    button_text: '#FFFFFF',
+    button_radius: 12,
+    second_background: null,
+    second_text: '#111827',
+    second_border: '#CFD1D4',
+};
+const BANNER: MessageStyle = { ...STYLE, title_size: 15, body_size: 13, align: 'left', radius: 16, padding: 14, button_radius: 9 };
+
+/** What the server left out, or what isn't of the right kind, stays as it is here. */
+export function readStyle(value: unknown, banner: boolean): MessageStyle {
+    const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+    const style: Record<string, unknown> = { ...(banner ? BANNER : STYLE) };
+    for (const key of Object.keys(style)) {
+        const said = json[key];
+        const optional = STYLE[key as keyof MessageStyle] === null || key === 'second_border';
+        if (typeof STYLE[key as keyof MessageStyle] === 'number') {
+            style[key] = typeof said === 'number' && Number.isFinite(said) ? Math.max(0, said) : style[key];
+        } else if (text(said) || (optional && said === null)) {
+            style[key] = said;
+        }
+    }
+
+    return style as MessageStyle;
+}
+
 export function readMessage(value: unknown, now: number): Timed | null {
     const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, any>;
     if (typeof json.id !== 'number' || !['modal', 'banner', 'full'].includes(json.shape)) {
         return null;
     }
-    const color = (key: string, fallback: string) => text(json.colors?.[key]) || fallback;
 
     return {
         id: json.id,
@@ -45,7 +126,7 @@ export function readMessage(value: unknown, now: number): Timed | null {
         image: text(json.image) || null,
         code: text(json.code) || null,
         buttons: (Array.isArray(json.buttons) ? json.buttons : []).filter((b) => text(b?.label) && ['link', 'copy', 'close'].includes(b?.action)),
-        colors: { background: color('background', '#FFFFFF'), text: color('text', '#111827'), button: color('button', '#111827'), button_text: color('button_text', '#FFFFFF') },
+        style: readStyle(json.style, json.shape === 'banner'),
         on: text(json.on) || 'open',
         value: same(json.value),
         delay: (Number(json.delay) || 0) * 1000,

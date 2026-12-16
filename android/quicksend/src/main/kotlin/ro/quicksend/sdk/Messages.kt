@@ -13,7 +13,7 @@ internal class Message private constructor(
     val image: String?,
     val code: String?,
     val buttons: List<Button>,
-    val colors: Map<String, String>, // background, text, button, button_text
+    val style: Style,
     val on: String, // open, screen or event
     val value: String,
     val delay: Long,
@@ -24,19 +24,54 @@ internal class Message private constructor(
     /** [number] is from 1, as the server counts them; [action] is link, copy or close. */
     class Button(val number: Int, val label: String, val action: String, val url: String?)
 
+    /** How it looks, worked out by the server: colours as #RRGGBB, sizes in dp. */
+    class Style(private val json: JSONObject, private val banner: Boolean) {
+        val background = color("background", "#FFFFFF")
+        val backgroundTo = json.text("background_to") // at the bottom, when it goes from one colour to another
+        val backgroundImage = json.text("background_image")
+        val veil = number("veil", 0) // how much of `background` is over the picture, in percent
+        val title = color("title", "#111827")
+        val text = color("text", "#111827")
+        val font = json.text("font") // a family of the phone or of the app; null: the phone's own
+        val titleSize = number("title_size", if (banner) 15 else 20)
+        val bodySize = number("body_size", if (banner) 13 else 16)
+        val weight = number("weight", 600)
+        val align = color("align", if (banner) "left" else "center") // left, center or right
+        val radius = number("radius", if (banner) 16 else 20)
+        val border = number("border", 0)
+        val borderColor = color("border_color", "#CFD1D4")
+        val shadow = color("shadow", "soft") // of a banner: none, soft or strong
+        val padding = number("padding", if (banner) 14 else 22)
+        val overlay = color("overlay", "#000000")
+        val overlayOpacity = number("overlay_opacity", 45)
+        val close = color("close", "#111827")
+        val codeBorder = color("code_border", "#94979E")
+        val button = color("button", "#111827")
+        val buttonText = color("button_text", "#FFFFFF")
+        val buttonRadius = number("button_radius", if (banner) 9 else 12) // 999: round
+        val secondBackground = json.text("second_background")
+        val secondText = color("second_text", "#111827")
+
+        /** Left out, it has an outline; said to be null, it has none. */
+        val secondBorder = if (json.has("second_border")) json.text("second_border") else "#CFD1D4"
+
+        private fun color(key: String, otherwise: String): String = json.text(key)?.ifEmpty { null } ?: otherwise
+
+        private fun number(key: String, otherwise: Int): Int = if (json.isNull(key)) otherwise else maxOf(0, json.optInt(key, otherwise))
+    }
+
     companion object {
         fun read(json: JSONObject, now: Long): Message? {
             val shape = json.optString("shape")
             if (json.optInt("id") <= 0 || shape !in setOf("modal", "banner", "full")) return null
             val buttons = json.optJSONArray("buttons")
-            val colors = json.optJSONObject("colors")
             return Message(
                 id = json.getInt("id"), shape = shape, position = json.text("position") ?: "bottom", title = json.text("title") ?: "", body = json.text("body") ?: "",
                 image = json.text("image"), code = json.text("code"),
                 buttons = (0 until (buttons?.length() ?: 0)).mapNotNull { i ->
                     buttons?.optJSONObject(i)?.let { Button(it.optInt("n", 1), it.text("label") ?: return@let null, it.text("action") ?: return@let null, it.text("url")) }
                 },
-                colors = colors?.keys()?.asSequence()?.mapNotNull { key -> colors.text(key)?.let { key to it } }?.toMap() ?: emptyMap(),
+                style = Style(json.optJSONObject("style") ?: JSONObject(), banner = shape == "banner"),
                 on = json.text("on") ?: "open", value = Messages.same(json.text("value")), delay = json.optLong("delay") * 1000,
                 left = if (json.isNull("left")) null else json.optInt("left"), every = json.optLong("every") * 1000, next = now + json.optLong("wait") * 1000,
             )

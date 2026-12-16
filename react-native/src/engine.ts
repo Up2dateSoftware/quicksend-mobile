@@ -52,7 +52,7 @@ export type World = {
     show?: (message: Message) => void;
 };
 
-const SDK = 'react-native/1.1.0';
+const SDK = 'react-native/1.2.0';
 const BATCH_EVENTS = 50;
 const BATCH_BYTES = 240_000;
 const MAX_PROPERTIES = 8000;

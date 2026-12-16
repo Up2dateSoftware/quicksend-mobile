@@ -510,7 +510,7 @@ internal class Engine(
     }
 
     companion object {
-        const val SDK = "kotlin/1.1.0"
+        const val SDK = "kotlin/1.2.0"
         const val BATCH_EVENTS = 50
         const val BATCH_BYTES = 240_000
         const val MAX_PROPERTIES = 8000

@@ -31,6 +31,61 @@ void main() {
       );
   const link = {'n': 1, 'label': 'Vezi', 'action': 'link', 'url': 'magazin://oferte'};
 
+  test('the style is taken as the server says it, and has a value where it says nothing', () {
+    final s = MessageStyle(const {
+      'background': '#0F172A',
+      'background_to': '#7C3AED',
+      'veil': 40,
+      'font': 'Georgia',
+      'title_size': 26,
+      'align': 'left',
+      'radius': 0,
+      'border': 2,
+      'button_radius': 999,
+      'second_background': '#FED7AA',
+      'second_border': null,
+    });
+    expect([s.background, s.backgroundTo, s.font, s.align, s.secondBackground],
+        ['#0F172A', '#7C3AED', 'Georgia', 'left', '#FED7AA']);
+    expect([s.veil, s.titleSize, s.radius, s.border, s.buttonRadius], [40, 26, 0, 2, 999]);
+    expect(s.secondBorder, isNull);
+    final plain = MessageStyle(null, banner: true);
+    expect([plain.titleSize, plain.bodySize, plain.radius, plain.padding], [15, 13, 16, 14]);
+    expect(plain.secondBorder, isNotNull);
+    final wrong = MessageStyle(const {'background': 7, 'title_size': 'mare', 'radius': -5});
+    expect([wrong.background, wrong.titleSize, wrong.radius], ['#FFFFFF', 20, 0]);
+  });
+
+  testWidgets('it is drawn in its style', (tester) async {
+    await app(tester);
+    stage.present(Message.read({
+      'id': 1,
+      'shape': 'modal',
+      'title': 'Colecția de iarnă',
+      'body': 'A sosit.',
+      'buttons': [
+        link,
+        {'n': 2, 'label': 'Mai târziu', 'action': 'close'},
+      ],
+      'style': {
+        'title': '#FFFFFF',
+        'title_size': 28,
+        'weight': 700,
+        'align': 'left',
+        'background': '#0F172A',
+        'font': 'Georgia',
+        'second_text': '#C2410C'
+      },
+    }, 0)!);
+    await tester.pumpAndSettle();
+    final title = tester.widget<Text>(find.text('Colecția de iarnă'));
+    expect(title.style?.fontSize, 28);
+    expect(title.style?.color, const Color(0xFFFFFFFF));
+    expect(title.textAlign, TextAlign.left);
+    expect(tester.widget<Text>(find.text('Mai târziu')).style?.color, const Color(0xFFC2410C));
+    expect(tester.getTopLeft(find.text('Colecția de iarnă')).dx, tester.getTopLeft(find.text('A sosit.')).dx);
+  });
+
   testWidgets('a window covers the app, opens its link and goes', (tester) async {
     await app(tester);
     stage.present(_message('modal', [link]));

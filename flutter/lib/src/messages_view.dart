@@ -32,6 +32,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
   late final AnimationController _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 240));
   Message? _message;
   ImageProvider? _picture;
+  ImageProvider? _behind;
   double _ratio = 0;
   bool _copied = false;
 
@@ -59,10 +60,13 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
     return true;
   }
 
-  /// The picture first: a message doesn't grow under the customer's finger.
-  void _prepare(Message message) {
-    final image = message.image;
-    if (image == null) return _present(message, null, 0);
+  /// The pictures first: a message doesn't grow under the customer's finger.
+  void _prepare(Message message) => _load(message.image, (picture, ratio) {
+        _load(message.style.backgroundImage, (behind, _) => _present(message, picture, behind, ratio));
+      });
+
+  void _load(String? image, void Function(ImageProvider? picture, double ratio) ready) {
+    if (image == null) return ready(null, 0);
     final provider = NetworkImage(image);
     final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
@@ -73,7 +77,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
       over = true;
       late?.cancel();
       stream.removeListener(listener);
-      _present(message, picture, ratio);
+      ready(picture, ratio);
     }
 
     listener = ImageStreamListener(
@@ -84,7 +88,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
     stream.addListener(listener);
   }
 
-  void _present(Message message, ImageProvider? picture, double ratio) {
+  void _present(Message message, ImageProvider? picture, ImageProvider? behind, double ratio) {
     final active = WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
     // Nothing to say without its picture, or the app is not in front any more.
     if (!mounted || active != AppLifecycleState.resumed || (picture == null && message.title.isEmpty)) {
@@ -93,6 +97,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
     setState(() {
       _message = message;
       _picture = picture;
+      _behind = behind;
       _ratio = ratio;
       _copied = false;
     });
@@ -100,7 +105,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
     stage.tell((engine) => engine.shown());
   }
 
-  void _leave() => setState(() => _message = _picture = null);
+  void _leave() => setState(() => _message = _picture = _behind = null);
 
   void _close() {
     if (_message == null) return;
@@ -142,6 +147,7 @@ class _QuickSendMessagesState extends State<QuickSendMessages>
                 child: _MessageView(
                   message: message,
                   picture: _picture,
+                  behind: _behind,
                   ratio: _ratio,
                   copied: _copied,
                   enter: CurvedAnimation(parent: _enter, curve: Curves.easeOut),
@@ -160,6 +166,7 @@ class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,
     required this.picture,
+    required this.behind,
     required this.ratio,
     required this.copied,
     required this.enter,
@@ -169,6 +176,7 @@ class _MessageView extends StatelessWidget {
 
   final Message message;
   final ImageProvider? picture;
+  final ImageProvider? behind;
   final double ratio;
   final bool copied;
   final Animation<double> enter;
@@ -177,19 +185,81 @@ class _MessageView extends StatelessWidget {
 
   bool get _banner => message.shape == 'banner';
   bool get _full => message.shape == 'full';
-  Color get _ink => _color('text', const Color(0xFF111827));
-  Color get _paper => _color('background', const Color(0xFFFFFFFF));
+  MessageStyle get _style => message.style;
+  Color get _ink => _color(_style.text, const Color(0xFF111827));
+  double get _corners => _full ? 0 : _style.radius;
 
-  Color _color(String key, Color fallback) {
-    final hex = message.colors[key] ?? '';
-    final value = RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) ? int.parse(hex.substring(1), radix: 16) : null;
+  Color _color(String? hex, Color fallback) {
+    final value =
+        hex != null && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) ? int.parse(hex.substring(1), radix: 16) : null;
 
     return value == null ? fallback : Color(0xFF000000 | value);
   }
 
+  Color _see(String hex, double percent) =>
+      _color(hex, const Color(0xFF000000)).withAlpha((percent.clamp(0, 100) * 2.55).round());
+
+  FontWeight _weight(double weight) => weight >= 700
+      ? FontWeight.w700
+      : weight >= 600
+          ? FontWeight.w600
+          : FontWeight.w400;
+
+  TextAlign get _align => switch (_style.align) {
+        'left' => TextAlign.left,
+        'right' => TextAlign.right,
+        _ => TextAlign.center,
+      };
+
+  CrossAxisAlignment get _side => switch (_style.align) {
+        'left' => CrossAxisAlignment.start,
+        'right' => CrossAxisAlignment.end,
+        _ => CrossAxisAlignment.center,
+      };
+
+  /// What the message is written on: a colour, or two, or a picture under a veil of the colour.
+  BoxDecoration _paper({List<BoxShadow>? shadow}) {
+    final top = _color(_style.background, const Color(0xFFFFFFFF));
+    final image = behind;
+
+    return BoxDecoration(
+      color: top,
+      gradient: _style.backgroundTo == null
+          ? null
+          : LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [top, _color(_style.backgroundTo, top)],
+            ),
+      image: image == null
+          ? null
+          : DecorationImage(
+              image: image,
+              fit: BoxFit.cover,
+              colorFilter: ColorFilter.mode(_see(_style.background, _style.veil), BlendMode.srcOver),
+            ),
+      borderRadius: BorderRadius.circular(_corners),
+      boxShadow: shadow,
+    );
+  }
+
+  /// Over the pictures too, so not a part of the background.
+  BoxDecoration get _edge => BoxDecoration(
+        borderRadius: BorderRadius.circular(_corners),
+        border: _full || _style.border == 0
+            ? null
+            : Border.all(color: _color(_style.borderColor, _ink), width: _style.border),
+      );
+
   @override
   Widget build(BuildContext context) => DefaultTextStyle(
-        style: TextStyle(color: _ink, fontSize: 16, height: 1.35, decoration: TextDecoration.none),
+        style: TextStyle(
+          color: _ink,
+          fontFamily: _style.font,
+          fontSize: _style.bodySize,
+          height: 1.35,
+          decoration: TextDecoration.none,
+        ),
         child: _banner ? _bar(context) : _page(context),
       );
 
@@ -201,24 +271,30 @@ class _MessageView extends StatelessWidget {
     final wide = _full ? size.width : min(size.width - 40, 380.0);
     final shown = picture;
     final words = Padding(
-      padding: EdgeInsets.fromLTRB(22, shown == null ? 44 : 18, 22, 22 + (_full ? media.padding.bottom : 0)),
+      padding: EdgeInsets.fromLTRB(
+        _style.padding,
+        shown == null ? max(44, _style.padding) : _style.padding,
+        _style.padding,
+        _style.padding + (_full ? media.padding.bottom : 0),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: _side,
         children: [
           if (message.title.isNotEmpty)
             Semantics(
               header: true,
               child: Text(
                 message.title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, height: 1.25),
+                textAlign: _align,
+                style: _title,
               ),
             ),
           if (message.body.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(message.body, textAlign: TextAlign.center),
+              child: Text(message.body, textAlign: _align),
             ),
           if (message.code case final String code) Padding(padding: const EdgeInsets.only(top: 14), child: _code(code)),
           for (final (i, button) in message.buttons.indexed)
@@ -242,7 +318,7 @@ class _MessageView extends StatelessWidget {
                 // Over the whole screen, the words stay in the middle of what is left of it.
                 ConstrainedBox(
                   constraints: BoxConstraints(minHeight: _full ? max(0, size.height - tall) : 0),
-                  child: Center(heightFactor: 1, child: words),
+                  child: Center(heightFactor: 1, child: SizedBox(width: wide, child: words)),
                 ),
               ],
             );
@@ -259,7 +335,8 @@ class _MessageView extends StatelessWidget {
     );
     final semantics = Semantics(scopesRoute: true, explicitChildNodes: true, child: page);
     if (_full) {
-      return FadeTransition(opacity: enter, child: ColoredBox(color: _paper, child: SizedBox.expand(child: semantics)));
+      return FadeTransition(
+          opacity: enter, child: DecoratedBox(decoration: _paper(), child: SizedBox.expand(child: semantics)));
     }
 
     return FadeTransition(
@@ -271,7 +348,7 @@ class _MessageView extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
               onTap: onClose,
-              child: const ColoredBox(color: Color(0x73000000)),
+              child: ColoredBox(color: _see(_style.overlay, _style.overlayOpacity)),
             ),
           ),
           SafeArea(
@@ -283,9 +360,13 @@ class _MessageView extends StatelessWidget {
                   width: wide,
                   child: GestureDetector(
                     onTap: () {}, // inside, a touch doesn't close it
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: ColoredBox(color: _paper, child: semantics),
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: _edge,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(_corners),
+                        child: DecoratedBox(decoration: _paper(), child: semantics),
+                      ),
                     ),
                   ),
                 ),
@@ -320,12 +401,15 @@ class _MessageView extends StatelessWidget {
               },
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 480),
-                padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
-                decoration: BoxDecoration(
-                  color: _paper,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 18, offset: Offset(0, 4))],
+                padding: EdgeInsets.fromLTRB(_style.padding, _style.padding, 0, _style.padding),
+                decoration: _paper(
+                  shadow: switch (_style.shadow) {
+                    'none' => null,
+                    'strong' => const [BoxShadow(color: Color(0x59000000), blurRadius: 30, offset: Offset(0, 10))],
+                    _ => const [BoxShadow(color: Color(0x2E000000), blurRadius: 18, offset: Offset(0, 4))],
+                  },
                 ),
+                foregroundDecoration: _edge,
                 child: Semantics(
                   liveRegion: true,
                   explicitChildNodes: true,
@@ -343,21 +427,22 @@ class _MessageView extends StatelessWidget {
                         ),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: _side,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               message.title,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.25),
+                              textAlign: _align,
+                              style: _title,
                             ),
                             if (message.body.isNotEmpty)
                               Text(
                                 message.body,
                                 maxLines: 4,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
+                                textAlign: _align,
                               ),
                             if (message.code case final String code)
                               Padding(padding: const EdgeInsets.only(top: 8), child: _code(code)),
@@ -375,7 +460,8 @@ class _MessageView extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Transform.translate(offset: const Offset(0, -12), child: _close(onPicture: false)),
+                      Transform.translate(
+                          offset: Offset(0, -min(12.0, _style.padding)), child: _close(onPicture: false)),
                     ],
                   ),
                 ),
@@ -389,8 +475,15 @@ class _MessageView extends StatelessWidget {
 
   // The parts
 
+  TextStyle get _title => TextStyle(
+        color: _color(_style.title, _ink),
+        fontSize: _style.titleSize,
+        fontWeight: _weight(_style.weight),
+        height: 1.25,
+      );
+
   Widget _code(String code) => CustomPaint(
-        painter: _Dashed(_ink.withAlpha(115)),
+        painter: _Dashed(_color(_style.codeBorder, _ink)),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: _banner ? 10 : 16, vertical: _banner ? 4 : 8),
           child: Text(
@@ -410,9 +503,13 @@ class _MessageView extends StatelessWidget {
             constraints: BoxConstraints(minHeight: _banner ? 36 : 48),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: main ? _color('button', const Color(0xFF111827)) : null,
-              border: main ? null : Border.all(color: _ink.withAlpha(51)),
-              borderRadius: BorderRadius.circular(_banner ? 9 : 12),
+              color: main
+                  ? _color(_style.button, const Color(0xFF111827))
+                  : _style.secondBackground == null
+                      ? null
+                      : _color(_style.secondBackground, const Color(0x00000000)),
+              border: main || _style.secondBorder == null ? null : Border.all(color: _color(_style.secondBorder, _ink)),
+              borderRadius: BorderRadius.circular(_style.buttonRadius),
             ),
             child: Center(
               widthFactor: 1,
@@ -422,7 +519,7 @@ class _MessageView extends StatelessWidget {
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: main ? _color('button_text', const Color(0xFFFFFFFF)) : _ink,
+                  color: main ? _color(_style.buttonText, const Color(0xFFFFFFFF)) : _color(_style.secondText, _ink),
                   fontSize: _banner ? 13 : 16,
                   fontWeight: FontWeight.w600,
                 ),
@@ -441,7 +538,7 @@ class _MessageView extends StatelessWidget {
           child: SizedBox.square(
             dimension: 46,
             child: CustomPaint(
-              painter: _Cross(onPicture ? const Color(0xFFFFFFFF) : _ink.withAlpha(180),
+              painter: _Cross(onPicture ? const Color(0xFFFFFFFF) : _color(_style.close, _ink),
                   disc: onPicture, arm: _banner ? 5 : 6),
             ),
           ),

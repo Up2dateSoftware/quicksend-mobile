@@ -1,3 +1,8 @@
+## 1.2.0
+
+- Mesajele în aplicație se desenează cu tot stilul ales în QuickSend: fundal cu o culoare, în degrade sau cu imagine, font, mărimi, aliniere, colțuri, contur, umbră, butoane.
+- Pe iPhone, textul barei trece pe rândul următor în loc să fie tăiat (Swift). Pe Android 15 și mai nou, bara de sus stă sub ceas (Kotlin).
+
 ## 1.1.0
 
 - Mesajele în aplicație: fereastră, bară sau tot ecranul, cu `QuickSendMessages` peste aplicație.

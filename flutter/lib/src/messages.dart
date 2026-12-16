@@ -8,6 +8,93 @@ class MessageButton {
   final String? url;
 }
 
+/// How a message looks, worked out by the server: colours as #RRGGBB, sizes in logical pixels.
+class MessageStyle {
+  MessageStyle(Object? json, {bool banner = false}) : this._(json is Map ? json : const {}, banner);
+
+  MessageStyle._(Map<dynamic, dynamic> json, bool banner)
+      : background = _text(json, 'background', '#FFFFFF'),
+        backgroundTo = _optional(json, 'background_to'),
+        backgroundImage = _optional(json, 'background_image'),
+        veil = _number(json, 'veil', 0),
+        title = _text(json, 'title', '#111827'),
+        text = _text(json, 'text', '#111827'),
+        font = _optional(json, 'font'),
+        titleSize = _number(json, 'title_size', banner ? 15 : 20),
+        bodySize = _number(json, 'body_size', banner ? 13 : 16),
+        weight = _number(json, 'weight', 600),
+        align = _text(json, 'align', banner ? 'left' : 'center'),
+        radius = _number(json, 'radius', banner ? 16 : 20),
+        border = _number(json, 'border', 0),
+        borderColor = _text(json, 'border_color', '#CFD1D4'),
+        shadow = _text(json, 'shadow', 'soft'),
+        padding = _number(json, 'padding', banner ? 14 : 22),
+        overlay = _text(json, 'overlay', '#000000'),
+        overlayOpacity = _number(json, 'overlay_opacity', 45),
+        close = _text(json, 'close', '#111827'),
+        codeBorder = _text(json, 'code_border', '#94979E'),
+        button = _text(json, 'button', '#111827'),
+        buttonText = _text(json, 'button_text', '#FFFFFF'),
+        buttonRadius = _number(json, 'button_radius', banner ? 9 : 12),
+        secondBackground = _optional(json, 'second_background'),
+        secondText = _text(json, 'second_text', '#111827'),
+        // Left out, it has an outline; said to be null, it has none.
+        secondBorder = json.containsKey('second_border') ? _optional(json, 'second_border') : '#CFD1D4';
+
+  final String background;
+
+  /// At the bottom, when it goes from one colour to another.
+  final String? backgroundTo;
+  final String? backgroundImage;
+
+  /// How much of [background] is over the picture, in percent.
+  final double veil;
+  final String title;
+  final String text;
+
+  /// A family of the phone or of the app; null: the phone's own.
+  final String? font;
+  final double titleSize;
+  final double bodySize;
+  final double weight;
+
+  /// left, center or right.
+  final String align;
+  final double radius;
+  final double border;
+  final String borderColor;
+
+  /// Of a banner: none, soft or strong.
+  final String shadow;
+  final double padding;
+  final String overlay;
+  final double overlayOpacity;
+  final String close;
+  final String codeBorder;
+  final String button;
+  final String buttonText;
+
+  /// 999: round.
+  final double buttonRadius;
+  final String? secondBackground;
+  final String secondText;
+  final String? secondBorder;
+
+  static String? _optional(Map<dynamic, dynamic> json, String key) {
+    final value = json[key];
+
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  static String _text(Map<dynamic, dynamic> json, String key, String otherwise) => _optional(json, key) ?? otherwise;
+
+  static double _number(Map<dynamic, dynamic> json, String key, double otherwise) {
+    final value = json[key];
+
+    return value is num ? (value < 0 ? 0 : value.toDouble()) : otherwise;
+  }
+}
+
 /// A message of the customer's, shown over the app: what it says and when.
 class Message {
   Message._({
@@ -19,7 +106,7 @@ class Message {
     required this.image,
     required this.code,
     required this.buttons,
-    required this.colors,
+    required this.style,
     required this.on,
     required this.value,
     required this.delay,
@@ -36,7 +123,6 @@ class Message {
     String? text(String key) => value[key] is String && (value[key] as String).isNotEmpty ? value[key] as String : null;
     int seconds(String key) => value[key] is num ? ((value[key] as num) * 1000).toInt() : 0;
     final buttons = value['buttons'];
-    final colors = value['colors'];
 
     return Message._(
       id: id,
@@ -56,11 +142,7 @@ class Message {
               b['url'] is String ? b['url'] as String : null,
             ),
       ],
-      colors: {
-        if (colors is Map)
-          for (final MapEntry(:key, :value) in colors.entries)
-            if (key is String && value is String) key: value,
-      },
+      style: MessageStyle(value['style'], banner: shape == 'banner'),
       on: text('on') ?? 'open',
       value: Messages.same(text('value')),
       delay: seconds('delay'),
@@ -83,8 +165,7 @@ class Message {
   final String? code;
   final List<MessageButton> buttons;
 
-  /// background, text, button, button_text: #RRGGBB.
-  final Map<String, String> colors;
+  final MessageStyle style;
 
   final String on; // open, screen or event
   final String value;

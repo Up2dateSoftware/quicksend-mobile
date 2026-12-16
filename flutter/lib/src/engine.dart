@@ -196,7 +196,7 @@ class Engine {
     _work();
   }
 
-  static const _sdk = 'flutter/1.1.0';
+  static const _sdk = 'flutter/1.2.0';
   static const _batchEvents = 50;
   static const _batchBytes = 240000;
   static const _maxProperties = 8000;
