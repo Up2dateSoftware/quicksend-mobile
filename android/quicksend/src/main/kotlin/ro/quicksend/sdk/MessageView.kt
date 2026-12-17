@@ -276,7 +276,7 @@ internal class MessageDialog(
             }
             clearBars()
         }
-        if (Build.VERSION.SDK_INT >= 28) root.accessibilityPaneTitle = message.title.ifEmpty { "Mesaj" }
+        if (Build.VERSION.SDK_INT >= 28) root.accessibilityPaneTitle = message.title.ifEmpty { message.words.message }
     }
 
     // The bar
@@ -422,7 +422,7 @@ internal class MessageDialog(
                 "link" -> finish(button)
                 "copy" -> {
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Cod", message.code ?: ""))
-                    text = COPIED
+                    text = message.words.copied
                     postDelayed({ finish(button) }, 900)
                 }
                 else -> finish(null)
@@ -433,7 +433,7 @@ internal class MessageDialog(
     private fun closeButton(onPicture: Boolean) = ImageView(context).apply {
         setImageDrawable(Cross(if (onPicture) Color.WHITE else color(style.close, ink), dp(2).toFloat(), dp(if (banner) 5 else 6).toFloat(), if (onPicture) dp(15).toFloat() else 0f))
         scaleType = ImageView.ScaleType.FIT_XY
-        contentDescription = "Închide"
+        contentDescription = message.words.close
         isFocusable = true
         accessibilityDelegate = AsButton
         setOnClickListener { finish(null) }
@@ -496,7 +496,6 @@ internal class MessageDialog(
     }
 
     private companion object {
-        const val COPIED = "Copiat"
         val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val ANDROID_FONTS = setOf("serif", "sans-serif", "monospace")
     }

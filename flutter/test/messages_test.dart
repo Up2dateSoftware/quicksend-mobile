@@ -56,6 +56,19 @@ void main() {
     expect([wrong.background, wrong.titleSize, wrong.radius], ['#FFFFFF', 20, 0]);
   });
 
+  test('our words are the server\'s, or in Romanian', () {
+    MessageWords words(Object? said) => Message.read({'id': 1, 'shape': 'modal', 'words': said}, 0)!.words;
+    final english = words({'close': 'Close', 'copied': 'Copied'});
+    expect([english.close, english.copied], ['Close', 'Copied']);
+    for (final said in [
+      null,
+      'x',
+      <String, Object?>{'close': '', 'copied': 7}
+    ]) {
+      expect([words(said).close, words(said).copied], ['Închide', 'Copiat']);
+    }
+  });
+
   testWidgets('it is drawn in its style', (tester) async {
     await app(tester);
     stage.present(Message.read({
@@ -84,6 +97,29 @@ void main() {
     expect(title.textAlign, TextAlign.left);
     expect(tester.widget<Text>(find.text('Mai târziu')).style?.color, const Color(0xFFC2410C));
     expect(tester.getTopLeft(find.text('Colecția de iarnă')).dx, tester.getTopLeft(find.text('A sosit.')).dx);
+  });
+
+  testWidgets('our words are drawn in the language of the shop', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await app(tester);
+    stage.present(Message.read({
+      'id': 1,
+      'shape': 'modal',
+      'title': 'Free shipping',
+      'code': 'SUMMER10',
+      'buttons': [
+        {'n': 1, 'label': 'Copy the code', 'action': 'copy'},
+      ],
+      'words': {'close': 'Close', 'copied': 'Copied'},
+    }, 0)!);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Close'), findsOneWidget);
+    await tester.tap(find.text('Copy the code'));
+    await tester.pump();
+    expect(find.text('Copied'), findsOneWidget);
+    expect(find.bySemanticsLabel('Închide'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    semantics.dispose();
   });
 
   testWidgets('a window covers the app, opens its link and goes', (tester) async {

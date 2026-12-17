@@ -34,4 +34,12 @@ class StyleTest {
         assertEquals("#FFFFFF", wrong.background)
         assertNull(wrong.font)
     }
+
+    @Test
+    fun ourWordsAreTheServersOrRomanian() {
+        fun words(said: String) = Message.read(JSONObject("""{"id":1,"shape":"modal"$said}"""), 0)!!.words.let { listOf(it.close, it.copied, it.message) }
+        assertEquals(listOf("Close", "Copied", "Message"), words(""","words":{"close":"Close","copied":"Copied","message":"Message"}"""))
+        assertEquals(listOf("Închide", "Copiat", "Mesaj"), words(""))
+        assertEquals(listOf("Închide", "Copiat", "Mesaj"), words(""","words":{"close":"","copied":null}"""))
+    }
 }

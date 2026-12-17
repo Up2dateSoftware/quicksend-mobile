@@ -1,14 +1,16 @@
-# QuickSend pentru aplicații mobile
+# QuickSend for mobile apps
 
-SDK-urile care trimit în [QuickSend](https://quicksend.ro) evenimentele dintr-o aplicație mobilă: ecranele, produsele văzute, coșul, comenzile. Recunosc clientul, îi înregistrează telefonul pentru notificări push și, de la 1.1.0, arată mesajele în aplicație scrise în QuickSend.
+The SDKs that send the events of a mobile app to [QuickSend](https://quicksend.ro/en): screens, viewed products, the cart, orders. They recognize the customer, register their phone for push notifications and, from 1.1.0 on, show the in-app messages written in QuickSend.
 
-| Pentru | Pachetul | Folderul |
+| For | Package | Folder |
 | --- | --- | --- |
-| Android (Kotlin, Java) | `ro.quicksend:quicksend` pe Maven Central | [android](android) |
-| React Native și Expo | `@quicksend.ro/react-native` pe npm | [react-native](react-native) |
-| Flutter | `quicksend` pe pub.dev | [flutter](flutter) |
-| iOS (Swift) | [quicksend-swift](https://github.com/Up2dateSoftware/quicksend-swift), prin Swift Package Manager | depozitul lui |
+| Android (Kotlin, Java) | `ro.quicksend:quicksend` on Maven Central | [android](android) |
+| React Native and Expo | `@quicksend.ro/react-native` on npm | [react-native](react-native) |
+| Flutter | `quicksend` on pub.dev | [flutter](flutter) |
+| iOS (Swift) | [quicksend-swift](https://github.com/Up2dateSoftware/quicksend-swift), through Swift Package Manager | its own repository |
 
-Toate au aceleași metode și se poartă la fel: `cases.json` spune, pas cu pas, ce trebuie să plece din telefon, iar testele fiecărui SDK îl rulează.
+They all have the same methods and behave the same way: `cases.json` says, step by step, what has to leave the phone, and the tests of every SDK run it.
 
-Documentația: [quicksend.ro/docs/api](https://quicksend.ro/docs/api#aplicatii). Întrebări: contact@quicksend.ro.
+Documentation: [quicksend.ro/en/docs/mobile-apps](https://quicksend.ro/en/docs/mobile-apps). Questions: office@up2date.ro.
+
+Documentația în română: [quicksend.ro/docs/aplicatii](https://quicksend.ro/docs/aplicatii).

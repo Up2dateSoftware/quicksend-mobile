@@ -14,6 +14,7 @@ internal class Message private constructor(
     val code: String?,
     val buttons: List<Button>,
     val style: Style,
+    val words: Words,
     val on: String, // open, screen or event
     val value: String,
     val delay: Long,
@@ -23,6 +24,13 @@ internal class Message private constructor(
 ) {
     /** [number] is from 1, as the server counts them; [action] is link, copy or close. */
     class Button(val number: Int, val label: String, val action: String, val url: String?)
+
+    /** The few words of ours around it, in the shop's language; in Romanian from a server that doesn't say them. */
+    class Words(json: JSONObject) {
+        val close = json.text("close")?.ifEmpty { null } ?: "Închide" // the cross, for who hears the screen
+        val copied = json.text("copied")?.ifEmpty { null } ?: "Copiat" // on the button, once the code is copied
+        val message = json.text("message")?.ifEmpty { null } ?: "Mesaj" // what opened, when it has no title
+    }
 
     /** How it looks, worked out by the server: colours as #RRGGBB, sizes in dp. */
     class Style(private val json: JSONObject, private val banner: Boolean) {
@@ -72,6 +80,7 @@ internal class Message private constructor(
                     buttons?.optJSONObject(i)?.let { Button(it.optInt("n", 1), it.text("label") ?: return@let null, it.text("action") ?: return@let null, it.text("url")) }
                 },
                 style = Style(json.optJSONObject("style") ?: JSONObject(), banner = shape == "banner"),
+                words = Words(json.optJSONObject("words") ?: JSONObject()),
                 on = json.text("on") ?: "open", value = Messages.same(json.text("value")), delay = json.optLong("delay") * 1000,
                 left = if (json.isNull("left")) null else json.optInt("left"), every = json.optLong("every") * 1000, next = now + json.optLong("wait") * 1000,
             )

@@ -1,75 +1,77 @@
-# QuickSend pentru Android
+# QuickSend for Android
 
-Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație. Android 6+ (API 23), fără alte dependențe.
+Events, customer recognition, phone registration for push notifications, and in-app messages. Android 6+ (API 23), with no other dependencies.
 
 ```kotlin
 import ro.quicksend.sdk.QuickSend
 
-class MagazinApp : Application() {
+class ShopApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        QuickSend.start(this, "CHEIA_DE_TRACKING")
+        QuickSend.start(this, "YOUR_TRACKING_KEY")
     }
 }
 
-QuickSend.screen("Produs", mapOf("product_id" to "755"))
+QuickSend.screen("Product", mapOf("product_id" to "755"))
 QuickSend.track("add_to_cart", mapOf("product_id" to "755", "price" to 49.9, "quantity" to 1))
-QuickSend.identify(email = "ana@exemplu.ro")
+QuickSend.identify(email = "ann@example.com")
 QuickSend.reset()
 ```
 
-ID-ul și versiunea aplicației se citesc singure. Merge și din Java: `QuickSend.start(this, "CHEIA_DE_TRACKING")`.
+The app’s ID and version are read automatically. It works from Java too: `QuickSend.start(this, "YOUR_TRACKING_KEY")`.
 
-## Notificări push
+## Push notifications
 
-Aplicația folosește Firebase Cloud Messaging. Dă-i SDK-ului ID-ul de instalare Firebase:
+With Firebase Cloud Messaging, give the SDK the Firebase installation ID:
 
 ```kotlin
-class MesajeFirebase : FirebaseMessagingService() {
+class FirebaseMessages : FirebaseMessagingService() {
     override fun onRegistered(installationId: String) {
         QuickSend.setPush(installationId, enabled = NotificationManagerCompat.from(this).areNotificationsEnabled())
     }
 }
 ```
 
-Pentru aplicațiile rămase pe tokenuri, `setPushToken(token)` din `onNewToken`. Când notificarea deschide aplicația:
+For apps still on tokens, call `setPushToken(token)` in `onNewToken`. When a notification opens the app:
 
 ```kotlin
-QuickSend.pushOpened(intent.extras)?.let { link -> /* deschide ecranul pentru link */ }
+QuickSend.pushOpened(intent.extras)?.let { link -> /* open the screen for the link */ }
 ```
 
-## Mesaje în aplicație
+## In-app messages
 
-De la 1.1.0, mesajele scrise în QuickSend apar de la sine peste aplicație, cu Views și Compose. Spune unde duc linkurile lor:
+From 1.1.0 on, the messages you write in QuickSend appear over your app by themselves, with Views and Compose. Say where their links go:
 
 ```kotlin
-QuickSend.setMessageLinkListener { url -> router.open(url) } // true: ai deschis tu ecranul; altfel, Android deschide linkul
+QuickSend.setMessageLinkListener { url -> router.open(url) } // true: you opened the screen; otherwise, Android opens the link
 ```
 
-Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
+While the customer is paying: `QuickSend.holdMessages(true)`, then `false`. How to try messages: [documentation](https://quicksend.ro/en/docs/in-app-messages).
 
-## Metodele
+## Methods
 
-| Metoda | Ce face |
+| Method | What it does |
 | --- | --- |
-| `start` | pornește SDK-ul, o dată, la deschiderea aplicației |
-| `screen` | un ecran (`screen_view`) |
-| `track` | orice alt eveniment: `product_view`, `add_to_cart`, `order`… sau unul propriu |
-| `identify` | cine e clientul, la autentificare sau la comandă |
-| `reset` | la deconectare: ce urmează e al altcuiva |
-| `consent` | răspunsul la cererea de acord; „nu” șterge tot ce nu a plecat |
-| `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
-| `setPush` | înregistrează telefonul pentru notificări |
-| `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
-| `setMessageLinkListener` | unde duc linkurile mesajelor din aplicație |
-| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
+| `start` | starts the SDK, once, when the app opens |
+| `screen` | a screen (`screen_view`) |
+| `track` | any other event: `product_view`, `add_to_cart`, `order`… or one of your own |
+| `identify` | who the customer is, on sign-in or when they order |
+| `reset` | on sign-out: what follows belongs to someone else |
+| `consent` | the answer to the consent request; “no” deletes everything not sent yet |
+| `openedUrl` | the app was opened from a link: the visit gets its source from the UTM parameters |
+| `setPush` | registers the phone for notifications |
+| `pushOpened` | counts the click on a notification and returns the link to open |
+| `setMessageLinkListener` | where the links in in-app messages go |
+| `holdMessages` | holds messages back, for example during payment |
 
-Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
+The standard events and their properties are in the [documentation](https://quicksend.ro/en/docs/events).
 
-## De știut
+## Good to know
 
-- **Cheia de tracking e publică.** Cheia REST (`sk_live_…`) nu se pune niciodată în aplicație.
-- **ID-ul aplicației** se adaugă întâi în Setări › Integrare tehnică și API. Altfel evenimentele sunt refuzate.
-- **Fără rețea,** evenimentele așteaptă pe telefon, cel mult 1.000 și cel mult 7 zile.
-- **Acordul:** pornit cu `wait`, SDK-ul nu păstrează și nu trimite nimic până la `consent(true)`.
-- **Modul de test** (`test: true`) marchează evenimentele și scrie în consolă de ce a fost refuzat unul.
+- **The tracking key is public.** Never put the REST key (`sk_live_…`) in an app.
+- **The app ID** has to be added first, in Settings › Technical setup & API. Otherwise the events are refused.
+- **Without a network,** events wait on the phone, at most 1,000 of them and for at most 7 days.
+- **Consent:** started with `wait`, the SDK keeps and sends nothing until `consent(true)`.
+- **Test mode** (`test: true`) marks the events and writes in the console why one was refused.
+
+Documentația în română: [quicksend.ro/docs/aplicatii](https://quicksend.ro/docs/aplicatii).

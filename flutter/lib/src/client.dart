@@ -109,7 +109,7 @@ class Client {
     try {
       work();
     } catch (error) {
-      _log('Eroare: $error');
+      _log('Error: $error');
     }
     _arm();
   }
@@ -140,7 +140,7 @@ class Client {
       try {
         await storage.write(_name, _state);
       } catch (error) {
-        _log('Nu pot scrie pe disc: $error');
+        _log('Can’t write to disk: $error');
       }
     }
     _writing = false;

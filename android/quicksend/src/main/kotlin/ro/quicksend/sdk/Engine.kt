@@ -84,12 +84,12 @@ internal class Engine(
 
     fun track(name: String, properties: Map<String, Any?>) {
         if (name == "identify" || !NAME.matches(name)) {
-            return log("„$name” nu poate fi numele unui eveniment: litere mici, cifre și „_”, începând cu o literă.")
+            return log("“$name” can’t be an event’s name: lowercase letters, digits and “_”, starting with a letter.")
         }
         var json: String? = null
         if (properties.isNotEmpty()) {
-            json = Json.write(properties) ?: return log("Proprietățile lui „$name” nu se pot scrie ca JSON.")
-            if (json.length > MAX_PROPERTIES) return log("Proprietățile lui „$name” au peste 8.000 de caractere.")
+            json = Json.write(properties) ?: return log("The properties of “$name” can’t be written as JSON.")
+            if (json.length > MAX_PROPERTIES) return log("The properties of “$name” have more than 8,000 characters.")
         }
         take(Call.Event(name, json, if (name == "screen_view") properties["screen"] as? String ?: "" else ""))
     }
@@ -267,7 +267,7 @@ internal class Engine(
             }
             answer.status in UNREADABLE || answer.status == 403 || answer.status == 404 -> {
                 askHalted = true
-                log("Mesajele în aplicație nu s-au putut cere (${answer.status}).")
+                log("The in-app messages couldn’t be asked for (${answer.status}).")
             }
             else -> {
                 askRetryAt = now() + delay(askFailures, answer.retryAfter)
@@ -438,17 +438,17 @@ internal class Engine(
         when {
             answer.status == 200 && reply?.has("accepted") == true -> {
                 reply.optJSONArray("refused")?.let { list ->
-                    for (i in 0 until list.length()) log("Eveniment refuzat: ${list.optJSONObject(i)?.optString("reason")}")
+                    for (i in 0 until list.length()) log("Event refused: ${list.optJSONObject(i)?.optString("reason")}")
                 }
                 done(ids)
             }
             answer.status in UNREADABLE -> {
-                log("Serverul nu a putut citi lotul (${answer.status}): evenimentele lui s-au pierdut.")
+                log("The server couldn’t read the batch (${answer.status}): its events are lost.")
                 done(ids)
             }
             answer.status == 403 || answer.status == 404 -> {
                 halted = true
-                log(if (answer.status == 403) "Aplicația ${app.id} nu e în Setări › Integrare tehnică și API." else "Cheia de tracking nu e bună sau contul e oprit.")
+                log(if (answer.status == 403) "The app ${app.id} isn’t in Settings › Technical setup & API." else "The tracking key is wrong or the account is stopped.")
             }
             else -> {
                 retryAt = now() + delay(failures, answer.retryAfter)
@@ -501,7 +501,7 @@ internal class Engine(
             }
             answer.status in UNREADABLE || answer.status == 403 || answer.status == 404 -> {
                 deviceHalted = true
-                log("Telefonul nu a fost înregistrat pentru push (${answer.status}).")
+                log("The phone wasn’t registered for push (${answer.status}).")
             }
             else -> {
                 deviceRetryAt = now() + delay(deviceFailures, answer.retryAfter)
@@ -512,7 +512,7 @@ internal class Engine(
     }
 
     companion object {
-        const val SDK = "kotlin/1.2.1"
+        const val SDK = "kotlin/1.3.0"
         const val BATCH_EVENTS = 50
         const val BATCH_BYTES = 240_000
         const val MAX_PROPERTIES = 8000

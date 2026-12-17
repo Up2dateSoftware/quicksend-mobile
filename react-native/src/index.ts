@@ -10,9 +10,9 @@ export type { QuickSendMessagesProps } from './QuickSendMessages.tsx';
 export type { Properties, PushId, Storage };
 
 export type StartOptions = {
-    /** The tracking key, from Setări › Integrare tehnică și API. Never the REST key (sk_live_…). */
+    /** The tracking key, from Settings › Technical setup & API. Never the REST key (sk_live_…). */
     key: string;
-    /** The app's ID, as it is in Setări: the bundle ID on iOS, the applicationId on Android. */
+    /** The app's ID, as it is in Settings: the bundle ID on iOS, the applicationId on Android. */
     appId: string;
     /** The app's version, for the reports and the push. */
     version?: string;
@@ -31,7 +31,7 @@ function run(work: Parameters<Client['run']>[0]): void {
     if (client) {
         client.run(work);
     } else {
-        console.warn('QuickSend: apelează întâi QuickSend.start({ key, appId }).');
+        console.warn('QuickSend: call QuickSend.start({ key, appId }) first.');
     }
 }
 

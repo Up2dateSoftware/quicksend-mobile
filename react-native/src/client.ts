@@ -91,7 +91,7 @@ export class Client {
         try {
             work();
         } catch (error) {
-            this.log(`Eroare: ${String(error)}`);
+            this.log(`Error: ${String(error)}`);
         }
         this.arm();
     }
@@ -129,7 +129,7 @@ export class Client {
             try {
                 await (saved === null ? this.options.storage.removeItem(this.name) : this.options.storage.setItem(this.name, saved));
             } catch (error) {
-                this.log(`Nu pot scrie pe disc: ${String(error)}`);
+                this.log(`Can’t write to disk: ${String(error)}`);
             }
         }
         this.writing = false;

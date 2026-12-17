@@ -44,9 +44,9 @@ public object QuickSend {
     /**
      * Once, in the Application's onCreate.
      *
-     * @param key the tracking key, from Setări › Integrare tehnică și API.
+     * @param key the tracking key, from Settings › Technical setup & API.
      * @param test the events don't count in the reports, and the refusals are written to Logcat.
-     * @param appId the application ID, as it is in Setări; the app's own when left out.
+     * @param appId the application ID, as it is in Settings; the app's own when left out.
      */
     @JvmStatic
     @JvmOverloads
@@ -147,7 +147,7 @@ public object QuickSend {
     @JvmStatic
     public fun flush() { run { it.flush() } }
 
-    private fun client(): Client? = current ?: null.also { Log.e("QuickSend", "Apelează întâi QuickSend.start(context, key).") }
+    private fun client(): Client? = current ?: null.also { Log.e("QuickSend", "Call QuickSend.start(context, key) first.") }
 
     private fun run(work: (Engine) -> Unit) { client()?.run(work) }
 
@@ -219,7 +219,7 @@ internal class Client(
             work(engine)
             arm()
         } catch (e: Exception) {
-            write("Eroare: $e") // never the app's problem
+            write("Error: $e") // never the app's problem
         }
     }
 
@@ -258,7 +258,7 @@ internal class Client(
             next.writeText(saved.write())
             if (!next.renameTo(file)) next.delete()
         } catch (e: IOException) {
-            write("Nu pot scrie pe disc: $e")
+            write("Can’t write to disk: $e")
         }
     }
 

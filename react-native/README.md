@@ -1,21 +1,21 @@
-# QuickSend pentru React Native
+# QuickSend for React Native
 
-Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație. Doar TypeScript, fără cod nativ propriu: merge și cu Expo. Starea se păstrează cu `@react-native-async-storage/async-storage`.
+Events, customer recognition, phone registration for push notifications, and in-app messages. TypeScript only, with no native code of its own, so it works with Expo too. It keeps its state with `@react-native-async-storage/async-storage`.
 
 ```ts
 import { QuickSend } from '@quicksend.ro/react-native';
 
-QuickSend.start({ key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0' });
+QuickSend.start({ key: 'YOUR_TRACKING_KEY', appId: 'com.example.shop', version: '3.2.0' });
 
-QuickSend.screen('Produs', { product_id: '755' });
+QuickSend.screen('Product', { product_id: '755' });
 QuickSend.track('add_to_cart', { product_id: '755', price: 49.9, quantity: 1 });
-QuickSend.identify({ email: 'ana@exemplu.ro' });
+QuickSend.identify({ email: 'ann@example.com' });
 QuickSend.reset();
 ```
 
-## Notificări push
+## Push notifications
 
-Cu `@react-native-firebase/messaging` și ID-urile de instalare pornite (`"messaging_installation_id_enabled": true` în `firebase.json`):
+With `@react-native-firebase/messaging` and installation IDs turned on (`"messaging_installation_id_enabled": true` in `firebase.json`):
 
 ```ts
 onRegistered(messaging, (fid) => QuickSend.setPush({ fid, enabled: allowed }));
@@ -23,11 +23,11 @@ onNotificationOpenedApp(messaging, (message) => open(QuickSend.pushOpened(messag
 getInitialNotification(messaging).then((message) => message && open(QuickSend.pushOpened(message.data)));
 ```
 
-Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPush({ token, enabled })`. Tot așa dai, pe iOS, tokenul de la Apple, dacă notificările pleacă direct prin Apple.
+For apps still on tokens: `QuickSend.setPush({ token, enabled })`. On iOS, give it Apple’s token the same way if your notifications go straight through Apple.
 
-## Mesaje în aplicație
+## In-app messages
 
-De la 1.1.0, mesajele scrise în QuickSend apar peste aplicație. Pune componenta o singură dată, ultima în ecranul principal:
+From 1.1.0 on, the messages you write in QuickSend appear over your app. Add the component once, as the last child of the main screen:
 
 ```tsx
 import { QuickSendMessages } from '@quicksend.ro/react-native';
@@ -38,29 +38,31 @@ import { QuickSendMessages } from '@quicksend.ro/react-native';
 </View>;
 ```
 
-`onLink` întoarce `true` când ai deschis tu ecranul; altfel, telefonul deschide linkul. Fără `onCopy`, butoanele care copiază codul nu apar: React Native nu are clipboard propriu. Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
+`onLink` returns `true` when you opened the screen; otherwise, the phone opens the link. Without `onCopy`, the buttons that copy the code don’t appear: React Native has no clipboard of its own. While the customer is paying: `QuickSend.holdMessages(true)`, then `false`. How to try messages: [documentation](https://quicksend.ro/en/docs/in-app-messages).
 
-## Metodele
+## Methods
 
-| Metoda | Ce face |
+| Method | What it does |
 | --- | --- |
-| `start` | pornește SDK-ul, o dată, la deschiderea aplicației |
-| `screen` | un ecran (`screen_view`) |
-| `track` | orice alt eveniment: `product_view`, `add_to_cart`, `order`… sau unul propriu |
-| `identify` | cine e clientul, la autentificare sau la comandă |
-| `reset` | la deconectare: ce urmează e al altcuiva |
-| `consent` | răspunsul la cererea de acord; „nu” șterge tot ce nu a plecat |
-| `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
-| `setPush` | înregistrează telefonul pentru notificări |
-| `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
-| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
+| `start` | starts the SDK, once, when the app opens |
+| `screen` | a screen (`screen_view`) |
+| `track` | any other event: `product_view`, `add_to_cart`, `order`… or one of your own |
+| `identify` | who the customer is, on sign-in or when they order |
+| `reset` | on sign-out: what follows belongs to someone else |
+| `consent` | the answer to the consent request; “no” deletes everything not sent yet |
+| `openedUrl` | the app was opened from a link: the visit gets its source from the UTM parameters |
+| `setPush` | registers the phone for notifications |
+| `pushOpened` | counts the click on a notification and returns the link to open |
+| `holdMessages` | holds messages back, for example during payment |
 
-Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
+The standard events and their properties are in the [documentation](https://quicksend.ro/en/docs/events).
 
-## De știut
+## Good to know
 
-- **Cheia de tracking e publică.** Cheia REST (`sk_live_…`) nu se pune niciodată în aplicație.
-- **ID-ul aplicației** se adaugă întâi în Setări › Integrare tehnică și API. Altfel evenimentele sunt refuzate.
-- **Fără rețea,** evenimentele așteaptă pe telefon, cel mult 1.000 și cel mult 7 zile.
-- **Acordul:** pornit cu `wait`, SDK-ul nu păstrează și nu trimite nimic până la `consent(true)`.
-- **Modul de test** (`test: true`) marchează evenimentele și scrie în consolă de ce a fost refuzat unul.
+- **The tracking key is public.** Never put the REST key (`sk_live_…`) in an app.
+- **The app ID** has to be added first, in Settings › Technical setup & API. Otherwise the events are refused.
+- **Without a network,** events wait on the phone, at most 1,000 of them and for at most 7 days.
+- **Consent:** started with `wait`, the SDK keeps and sends nothing until `consent(true)`.
+- **Test mode** (`test: true`) marks the events and writes in the console why one was refused.
+
+Documentația în română: [quicksend.ro/docs/aplicatii](https://quicksend.ro/docs/aplicatii).

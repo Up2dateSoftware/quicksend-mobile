@@ -161,7 +161,7 @@ function Page({ message, ratio, behind, buttons, close, press }: Parts) {
                     </ScrollView>
                     {!full && <Edge style={style} />}
                     <View style={[styles.corner, full && { top }]}>
-                        <Close color={ratio === null ? style.close : '#FFFFFF'} disc={ratio !== null} onPress={close} />
+                        <Close label={message.close} color={ratio === null ? style.close : '#FFFFFF'} disc={ratio !== null} onPress={close} />
                     </View>
                 </View>
             </View>
@@ -210,7 +210,7 @@ function Banner({ message, ratio, behind, buttons, close, press }: Parts) {
                         </View>
                     )}
                 </View>
-                <Close color={style.close} onPress={close} />
+                <Close label={message.close} color={style.close} onPress={close} />
             </Pressable>
         </View>
     );
@@ -258,9 +258,9 @@ function Button({ button, message, main, small = false, style, onPress }: { butt
     );
 }
 
-function Close({ color, disc = false, onPress }: { color: string; disc?: boolean; onPress: () => void }) {
+function Close({ label, color, disc = false, onPress }: { label: string; color: string; disc?: boolean; onPress: () => void }) {
     return (
-        <Pressable accessibilityRole="button" accessibilityLabel="Închide" hitSlop={4} onPress={onPress} style={styles.close}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={4} onPress={onPress} style={styles.close}>
             <View style={[styles.disc, disc && { backgroundColor: 'rgba(0,0,0,0.45)' }]}>
                 <View style={[styles.arm, { backgroundColor: color, transform: [{ rotate: '45deg' }] }]} />
                 <View style={[styles.arm, { backgroundColor: color, transform: [{ rotate: '-45deg' }] }]} />

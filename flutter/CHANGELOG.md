@@ -1,17 +1,22 @@
+## 1.3.0
+
+- The close button and “Copied”, in in-app messages, are in the language of your shop in QuickSend.
+- What the SDK writes in the console is in English, and so is the documentation of the package.
+
 ## 1.2.1
 
-- Evenimentele pleacă la 3 secunde după primul care așteaptă. Înainte, fiecare eveniment nou amâna trimiterea cu încă 10 secunde.
+- Events are sent 3 seconds after the first one that is waiting. Before, every new event put off sending by another 10 seconds.
 
 ## 1.2.0
 
-- Mesajele în aplicație se desenează cu tot stilul ales în QuickSend: fundal cu o culoare, în degrade sau cu imagine, font, mărimi, aliniere, colțuri, contur, umbră, butoane.
-- Pe iPhone, textul barei trece pe rândul următor în loc să fie tăiat (Swift). Pe Android 15 și mai nou, bara de sus stă sub ceas (Kotlin).
+- In-app messages are drawn with the whole style chosen in QuickSend: a background with a color, a gradient or an image, the font, sizes, alignment, corners, border, shadow and buttons.
+- On iPhone, the text of the bar wraps to the next line instead of being cut off (Swift). On Android 15 and newer, the top bar sits below the clock (Kotlin).
 
 ## 1.1.0
 
-- Mesajele în aplicație: fereastră, bară sau tot ecranul, cu `QuickSendMessages` peste aplicație.
-- `holdMessages`, cât omul plătește.
+- In-app messages: a window, a bar or the whole screen, with `QuickSendMessages` over the app.
+- `holdMessages`, while the customer is paying.
 
 ## 1.0.0
 
-- Evenimente, vizitatorul și coada offline, înregistrarea telefonului pentru push.
+- Events, the visitor and the offline queue, phone registration for push.

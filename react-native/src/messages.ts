@@ -48,6 +48,8 @@ export type Message = {
     code: string | null;
     buttons: MessageButton[];
     style: MessageStyle;
+    /** The cross, for who hears the screen: in the shop's language, or in Romanian from a server that doesn't say it. */
+    close: string;
 };
 
 type Timed = Message & {
@@ -127,6 +129,7 @@ export function readMessage(value: unknown, now: number): Timed | null {
         code: text(json.code) || null,
         buttons: (Array.isArray(json.buttons) ? json.buttons : []).filter((b) => text(b?.label) && ['link', 'copy', 'close'].includes(b?.action)),
         style: readStyle(json.style, json.shape === 'banner'),
+        close: text(json.words?.close) || 'Închide',
         on: text(json.on) || 'open',
         value: same(json.value),
         delay: (Number(json.delay) || 0) * 1000,

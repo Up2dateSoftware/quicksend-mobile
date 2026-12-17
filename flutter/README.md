@@ -1,25 +1,25 @@
-# QuickSend pentru Flutter
+# QuickSend for Flutter
 
-Evenimentele, clientul recunoscut, telefonul înregistrat pentru notificări push și mesajele în aplicație, pe iOS și Android. Doar Dart; starea se păstrează cu `shared_preferences`.
+Events, customer recognition, phone registration for push notifications, and in-app messages, on iOS and Android. Dart only; it keeps its state with `shared_preferences`.
 
 ```dart
 import 'package:quicksend/quicksend.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  QuickSend.start(key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0');
-  runApp(const MagazinApp());
+  QuickSend.start(key: 'YOUR_TRACKING_KEY', appId: 'com.example.shop', version: '3.2.0');
+  runApp(const ShopApp());
 }
 
-QuickSend.screen('Produs', {'product_id': '755'});
+QuickSend.screen('Product', {'product_id': '755'});
 QuickSend.track('add_to_cart', {'product_id': '755', 'price': 49.9, 'quantity': 1});
-QuickSend.identify(email: 'ana@exemplu.ro');
+QuickSend.identify(email: 'ann@example.com');
 QuickSend.reset();
 ```
 
-## Notificări push
+## Push notifications
 
-Cu `firebase_messaging`:
+With `firebase_messaging`:
 
 ```dart
 FirebaseMessaging.instance.onRegistered.listen((fid) => QuickSend.setPush(fid, enabled: allowed));
@@ -28,42 +28,44 @@ final first = await FirebaseMessaging.instance.getInitialMessage();
 if (first != null) open(QuickSend.pushOpened(first.data));
 ```
 
-Pentru aplicațiile rămase pe tokenuri: `QuickSend.setPushToken(token)`. Tot aici dai, pe iOS, tokenul de la Apple (`getAPNSToken()`), dacă notificările pleacă direct prin Apple.
+For apps still on tokens: `QuickSend.setPushToken(token)`. On iOS, give it Apple’s token (`getAPNSToken()`) the same way if your notifications go straight through Apple.
 
-## Mesaje în aplicație
+## In-app messages
 
-De la 1.1.0, mesajele scrise în QuickSend apar peste aplicație:
+From 1.1.0 on, the messages you write in QuickSend appear over your app:
 
 ```dart
 runApp(QuickSendMessages(
-  onLink: (url) => router.open(url), // ecranul aplicației sau browserul, cu url_launcher
-  child: const MagazinApp(),
+  onLink: (url) => router.open(url), // a screen of your app or the browser, with url_launcher
+  child: const ShopApp(),
 ));
 ```
 
-Cât omul plătește: `QuickSend.holdMessages(true)`, apoi `false`. Cum le încerci: [documentația](https://quicksend.ro/docs/mesaje-in-aplicatie).
+While the customer is paying: `QuickSend.holdMessages(true)`, then `false`. How to try messages: [documentation](https://quicksend.ro/en/docs/in-app-messages).
 
-## Metodele
+## Methods
 
-| Metoda | Ce face |
+| Method | What it does |
 | --- | --- |
-| `start` | pornește SDK-ul, o dată, la deschiderea aplicației |
-| `screen` | un ecran (`screen_view`) |
-| `track` | orice alt eveniment: `product_view`, `add_to_cart`, `order`… sau unul propriu |
-| `identify` | cine e clientul, la autentificare sau la comandă |
-| `reset` | la deconectare: ce urmează e al altcuiva |
-| `consent` | răspunsul la cererea de acord; „nu” șterge tot ce nu a plecat |
-| `openedUrl` | aplicația a fost deschisă dintr-un link: vizita primește sursa din UTM |
-| `setPush` | înregistrează telefonul pentru notificări |
-| `pushOpened` | numără click-ul pe o notificare și întoarce linkul de deschis |
-| `holdMessages` | ține mesajele pe loc, de exemplu la plată |
+| `start` | starts the SDK, once, when the app opens |
+| `screen` | a screen (`screen_view`) |
+| `track` | any other event: `product_view`, `add_to_cart`, `order`… or one of your own |
+| `identify` | who the customer is, on sign-in or when they order |
+| `reset` | on sign-out: what follows belongs to someone else |
+| `consent` | the answer to the consent request; “no” deletes everything not sent yet |
+| `openedUrl` | the app was opened from a link: the visit gets its source from the UTM parameters |
+| `setPush` | registers the phone for notifications |
+| `pushOpened` | counts the click on a notification and returns the link to open |
+| `holdMessages` | holds messages back, for example during payment |
 
-Evenimentele standard și proprietățile lor sunt în [documentație](https://quicksend.ro/docs/api#evenimente).
+The standard events and their properties are in the [documentation](https://quicksend.ro/en/docs/events).
 
-## De știut
+## Good to know
 
-- **Cheia de tracking e publică.** Cheia REST (`sk_live_…`) nu se pune niciodată în aplicație.
-- **ID-ul aplicației** se adaugă întâi în Setări › Integrare tehnică și API. Altfel evenimentele sunt refuzate.
-- **Fără rețea,** evenimentele așteaptă pe telefon, cel mult 1.000 și cel mult 7 zile.
-- **Acordul:** pornit cu `wait`, SDK-ul nu păstrează și nu trimite nimic până la `consent(true)`.
-- **Modul de test** (`test: true`) marchează evenimentele și scrie în consolă de ce a fost refuzat unul.
+- **The tracking key is public.** Never put the REST key (`sk_live_…`) in an app.
+- **The app ID** has to be added first, in Settings › Technical setup & API. Otherwise the events are refused.
+- **Without a network,** events wait on the phone, at most 1,000 of them and for at most 7 days.
+- **Consent:** started with `wait`, the SDK keeps and sends nothing until `consent(true)`.
+- **Test mode** (`test: true`) marks the events and writes in the console why one was refused.
+
+Documentația în română: [quicksend.ro/docs/aplicatii](https://quicksend.ro/docs/aplicatii).

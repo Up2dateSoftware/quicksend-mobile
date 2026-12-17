@@ -35,3 +35,9 @@ test('colours are mixed, and pictures waited for, but not for ever', async () =>
     assert.equal(await pictured('x', () => Promise.reject(new Error('404'))), null);
     assert.equal(await pictured('x', () => new Promise(() => undefined), 5), null);
 });
+
+test('the cross is called as the server says, or in Romanian', () => {
+    const close = (words?: unknown) => readMessage({ id: 1, shape: 'modal', words }, 0)?.close;
+    assert.equal(close({ close: 'Close', copied: 'Copied' }), 'Close');
+    assert.deepEqual([close(), close({ close: '' }), close({ close: 7 }), close('x')], ['Închide', 'Închide', 'Închide', 'Închide']);
+});

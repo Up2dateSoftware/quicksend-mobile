@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "ro.quicksend"
-version = "1.2.1"
+version = "1.3.0"
 
 android {
     namespace = "ro.quicksend.sdk"
@@ -47,8 +47,8 @@ publishing {
             afterEvaluate { from(components["release"]) }
             pom {
                 name = "QuickSend"
-                description = "QuickSend în aplicațiile Android: evenimente, clientul recunoscut, push și mesaje în aplicație."
-                url = "https://quicksend.ro/docs/api#aplicatii"
+                description = "QuickSend for Android apps: events, customer recognition, push notifications and in-app messages."
+                url = "https://quicksend.ro/en/docs/mobile-apps"
                 licenses {
                     license {
                         name = "MIT License"

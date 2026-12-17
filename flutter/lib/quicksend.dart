@@ -43,7 +43,7 @@ abstract final class QuickSend {
   /// Once, in main(), after `WidgetsFlutterBinding.ensureInitialized()`.
   ///
   /// [key] is the tracking key and [appId] the app's ID (the bundle ID on iOS, the applicationId on
-  /// Android), both as in Setări › Integrare tehnică și API. With [test] the events don't count in the
+  /// Android), both as in Settings › Technical setup & API. With [test] the events don't count in the
   /// reports, and the refusals are written to the console.
   static void start({
     required String key,
@@ -127,7 +127,7 @@ abstract final class QuickSend {
   static void _run(void Function(Engine engine) work) {
     final client = _client;
     if (client == null) {
-      debugPrint('QuickSend: apelează întâi QuickSend.start(key: …, appId: …).');
+      debugPrint('QuickSend: call QuickSend.start(key: …, appId: …) first.');
     } else {
       client.run(work);
     }
@@ -138,7 +138,7 @@ abstract final class QuickSend {
     try {
       return jsonDecode(jsonEncode(properties)) as Map<String, Object?>;
     } catch (_) {
-      debugPrint('QuickSend: proprietățile evenimentului nu se pot scrie ca JSON.');
+      debugPrint('QuickSend: the event’s properties can’t be written as JSON.');
 
       return null;
     }

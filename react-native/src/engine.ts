@@ -52,7 +52,7 @@ export type World = {
     show?: (message: Message) => void;
 };
 
-const SDK = 'react-native/1.2.1';
+const SDK = 'react-native/1.3.0';
 const BATCH_EVENTS = 50;
 const BATCH_BYTES = 240_000;
 const MAX_PROPERTIES = 8000;
@@ -129,14 +129,14 @@ export class Engine {
 
     track(name: string, properties: Properties = {}): void {
         if (name === 'identify' || !NAME.test(name)) {
-            return this.world.log(`„${name}” nu poate fi numele unui eveniment: litere mici, cifre și „_”, începând cu o literă.`);
+            return this.world.log(`“${name}” can’t be an event’s name: lowercase letters, digits and “_”, starting with a letter.`);
         }
         const json = write(properties);
         if (json === undefined) {
-            return this.world.log(`Proprietățile lui „${name}” nu se pot scrie ca JSON.`);
+            return this.world.log(`The properties of “${name}” can’t be written as JSON.`);
         }
         if (json.length > MAX_PROPERTIES) {
-            return this.world.log(`Proprietățile lui „${name}” au peste 8.000 de caractere.`);
+            return this.world.log(`The properties of “${name}” have more than 8,000 characters.`);
         }
         this.take({ do: 'event', name, properties: json === '{}' ? undefined : json, screen: typeof properties.screen === 'string' ? properties.screen : '' });
     }
@@ -375,7 +375,7 @@ export class Engine {
             }
         } else if (UNREADABLE.includes(answer.status) || answer.status === 403 || answer.status === 404) {
             this.askHalted = true;
-            this.world.log(`Mesajele în aplicație nu s-au putut cere (${answer.status}).`);
+            this.world.log(`The in-app messages couldn’t be asked for (${answer.status}).`);
         } else {
             this.askRetryAt = this.world.now() + delay(this.askFailures++, answer.retryAfter);
         }
@@ -585,15 +585,15 @@ export class Engine {
         const reply = read(answer.body);
         if (answer.status === 200 && reply && 'accepted' in reply) {
             for (const refusal of Array.isArray(reply.refused) ? reply.refused : []) {
-                log(`Eveniment refuzat: ${refusal?.reason}`);
+                log(`Event refused: ${refusal?.reason}`);
             }
             this.done(ids);
         } else if (UNREADABLE.includes(answer.status)) {
-            log(`Serverul nu a putut citi lotul (${answer.status}): evenimentele lui s-au pierdut.`);
+            log(`The server couldn’t read the batch (${answer.status}): its events are lost.`);
             this.done(ids);
         } else if (answer.status === 403 || answer.status === 404) {
             this.halted = true;
-            log(answer.status === 403 ? `Aplicația ${app.id} nu e în Setări › Integrare tehnică și API.` : 'Cheia de tracking nu e bună sau contul e oprit.');
+            log(answer.status === 403 ? `The app ${app.id} isn’t in Settings › Technical setup & API.` : 'The tracking key is wrong or the account is stopped.');
         } else {
             this.retryAt = now() + delay(this.failures++, answer.retryAfter);
         }
@@ -658,7 +658,7 @@ export class Engine {
             this.world.save(this.state);
         } else if (UNREADABLE.includes(answer.status) || answer.status === 403 || answer.status === 404) {
             this.deviceHalted = true;
-            this.world.log(`Telefonul nu a fost înregistrat pentru push (${answer.status}).`);
+            this.world.log(`The phone wasn’t registered for push (${answer.status}).`);
         } else {
             this.deviceRetryAt = this.world.now() + delay(this.deviceFailures++, answer.retryAfter);
         }

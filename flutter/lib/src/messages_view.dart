@@ -515,7 +515,7 @@ class _MessageView extends StatelessWidget {
               widthFactor: 1,
               heightFactor: 1,
               child: Text(
-                copied && button.action == 'copy' ? 'Copiat' : button.label,
+                copied && button.action == 'copy' ? message.words.copied : button.label,
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -531,7 +531,7 @@ class _MessageView extends StatelessWidget {
 
   Widget _close({required bool onPicture}) => Semantics(
         button: true,
-        label: 'Închide',
+        label: message.words.close,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onClose,

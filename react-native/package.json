@@ -1,7 +1,7 @@
 {
     "name": "@quicksend.ro/react-native",
-    "version": "1.2.1",
-    "description": "QuickSend în aplicațiile React Native: evenimente, clientul recunoscut, push și mesaje în aplicație.",
+    "version": "1.3.0",
+    "description": "QuickSend for React Native apps: events, customer recognition, push notifications and in-app messages.",
     "keywords": [
         "react-native",
         "expo",
@@ -13,7 +13,7 @@
     ],
     "license": "MIT",
     "author": "UP2DATE (https://quicksend.ro)",
-    "homepage": "https://quicksend.ro/docs/api#aplicatii",
+    "homepage": "https://quicksend.ro/en/docs/mobile-apps",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/Up2dateSoftware/quicksend-mobile.git",

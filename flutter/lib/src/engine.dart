@@ -196,7 +196,7 @@ class Engine {
     _work();
   }
 
-  static const _sdk = 'flutter/1.2.1';
+  static const _sdk = 'flutter/1.3.0';
   static const _batchEvents = 50;
   static const _batchBytes = 240000;
   static const _maxProperties = 8000;
@@ -262,17 +262,17 @@ class Engine {
 
   void track(String name, [Map<String, Object?> properties = const {}]) {
     if (name == 'identify' || !_name.hasMatch(name)) {
-      return log('„$name” nu poate fi numele unui eveniment: litere mici, cifre și „_”, începând cu o literă.');
+      return log('“$name” can’t be an event’s name: lowercase letters, digits and “_”, starting with a letter.');
     }
     String? json;
     if (properties.isNotEmpty) {
       try {
         json = jsonEncode(properties);
       } catch (_) {
-        return log('Proprietățile lui „$name” nu se pot scrie ca JSON.');
+        return log('The properties of “$name” can’t be written as JSON.');
       }
       if (json.length > _maxProperties) {
-        return log('Proprietățile lui „$name” au peste 8.000 de caractere.');
+        return log('The properties of “$name” have more than 8,000 characters.');
       }
     }
     final screen = name == 'screen_view' ? properties['screen'] : null;
@@ -486,7 +486,7 @@ class Engine {
       }
     } else if (_unreadable.contains(answer.status) || answer.status == 403 || answer.status == 404) {
       _askHalted = true;
-      log('Mesajele în aplicație nu s-au putut cere (${answer.status}).');
+      log('The in-app messages couldn’t be asked for (${answer.status}).');
     } else {
       _askRetryAt = now() + _delay(_askFailures++, answer.retryAfter);
     }
@@ -683,17 +683,17 @@ class Engine {
     if (answer.status == 200 && reply != null && reply.containsKey('accepted')) {
       final refused = reply['refused'];
       for (final refusal in refused is List ? refused : const <Object?>[]) {
-        log('Eveniment refuzat: ${refusal is Map ? refusal['reason'] : refusal}');
+        log('Event refused: ${refusal is Map ? refusal['reason'] : refusal}');
       }
       _done(ids);
     } else if (_unreadable.contains(answer.status)) {
-      log('Serverul nu a putut citi lotul (${answer.status}): evenimentele lui s-au pierdut.');
+      log('The server couldn’t read the batch (${answer.status}): its events are lost.');
       _done(ids);
     } else if (answer.status == 403 || answer.status == 404) {
       _halted = true;
       log(answer.status == 403
-          ? 'Aplicația ${app.id} nu e în Setări › Integrare tehnică și API.'
-          : 'Cheia de tracking nu e bună sau contul e oprit.');
+          ? 'The app ${app.id} isn’t in Settings › Technical setup & API.'
+          : 'The tracking key is wrong or the account is stopped.');
     } else {
       _retryAt = now() + _delay(_failures++, answer.retryAfter);
     }
@@ -758,7 +758,7 @@ class Engine {
       save(_state);
     } else if (_unreadable.contains(answer.status) || answer.status == 403 || answer.status == 404) {
       _deviceHalted = true;
-      log('Telefonul nu a fost înregistrat pentru push (${answer.status}).');
+      log('The phone wasn’t registered for push (${answer.status}).');
     } else {
       _deviceRetryAt = now() + _delay(_deviceFailures++, answer.retryAfter);
     }

@@ -95,6 +95,25 @@ class MessageStyle {
   }
 }
 
+/// The few words of ours around a message, in the shop's language; in Romanian from a server that doesn't say them.
+class MessageWords {
+  MessageWords(Object? json)
+      : close = _said(json, 'close', 'Închide'),
+        copied = _said(json, 'copied', 'Copiat');
+
+  /// The cross, for who hears the screen.
+  final String close;
+
+  /// On the button, once the code is copied.
+  final String copied;
+
+  static String _said(Object? json, String key, String otherwise) {
+    final value = json is Map ? json[key] : null;
+
+    return value is String && value.isNotEmpty ? value : otherwise;
+  }
+}
+
 /// A message of the customer's, shown over the app: what it says and when.
 class Message {
   Message._({
@@ -107,6 +126,7 @@ class Message {
     required this.code,
     required this.buttons,
     required this.style,
+    required this.words,
     required this.on,
     required this.value,
     required this.delay,
@@ -143,6 +163,7 @@ class Message {
             ),
       ],
       style: MessageStyle(value['style'], banner: shape == 'banner'),
+      words: MessageWords(value['words']),
       on: text('on') ?? 'open',
       value: Messages.same(text('value')),
       delay: seconds('delay'),
@@ -166,6 +187,7 @@ class Message {
   final List<MessageButton> buttons;
 
   final MessageStyle style;
+  final MessageWords words;
 
   final String on; // open, screen or event
   final String value;
