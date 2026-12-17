@@ -49,6 +49,7 @@ class _Runner {
   final Map<String, String> visitors = {};
   final Map<String, String> uids = {};
   final List<Message> shows = [];
+  final List<QuickSendSubscriptions> heard = [];
   late Engine engine;
 
   void open() {
@@ -90,6 +91,8 @@ class _Runner {
         looked!.done(Answer(status, body: body, retryAfter: answer['retryAfter'] as num?));
       } else if (of.containsKey('shows')) {
         show(of['shows'] as Json?);
+      } else if (of.containsKey('heard')) {
+        hear(of['heard'] as Json?);
       } else if (of.containsKey('sent')) {
         sent(of['sent'] as Json?);
       } else {
@@ -136,11 +139,46 @@ class _Runner {
       case 'setPush':
         final kind = args.containsKey('fid') ? 'fid' : 'token';
         engine.setPush(kind, args[kind] as String, enabled: (args['enabled'] as bool?) ?? true);
+      case 'subscribe':
+        engine.subscribe(who(args), heard.add);
+      case 'unsubscribe':
+        engine.unsubscribe(who(args), heard.add);
+      case 'subscriptions':
+        engine.subscriptions(who(args).customer!, heard.add);
       case 'pushOpened':
         equal(engine.pushOpened(args['data'] as Json), of['returns'], 'returns');
       default:
         fail('step $step: unknown call $name');
     }
+  }
+
+  Subscriber who(Json args) {
+    final customer = args['customer'] as Json?;
+
+    return Subscriber(
+      email: args['email'] as String?,
+      phone: args['phone'] as String?,
+      firstName: args['first_name'] as String?,
+      lastName: args['last_name'] as String?,
+      channels: ((args['channels'] as List<dynamic>?) ?? const <dynamic>[]).cast<String>(),
+      text: args['text'] as String?,
+      customer: customer == null
+          ? null
+          : QuickSendCustomer(
+              email: customer['email'] as String,
+              at: customer['at'] as int,
+              signature: customer['signature'] as String,
+            ),
+    );
+  }
+
+  void hear(Json? expected) {
+    final all = [
+      for (final s in heard)
+        {'ok': s.ok, 'channels': s.channels, 'whatsapp_url': s.whatsappUrl?.toString(), 'errors': s.errors},
+    ];
+    heard.clear();
+    equal(all, [if (expected != null) expected], 'heard');
   }
 
   void show(Json? expected) {

@@ -11,6 +11,27 @@ export type AppInfo = { id: string; version: string; platform: string; device: s
 /** What the server said; status 0 is no network, retryAfter is in seconds. */
 export type Answer = { status: number; body?: string; retryAfter?: number };
 
+/** Whom the shop's own server signed for, as for the loyalty widget. */
+export type Customer = { email: string; at: number; signature: string };
+
+/** Who comes in or leaves, and on what: `email`, `sms`, `whatsapp`, `push`. `text` is what they read and agreed to. */
+export type Subscriber = {
+    email?: string | null;
+    phone?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    channels?: string[];
+    text?: string | null;
+    customer?: Customer | null;
+};
+
+/**
+ * What became of it. `channels` gives the status of each: `subscribed`, `pending` (a link to tap, in an email or an SMS),
+ * `open` (WhatsApp, at `whatsappUrl`), `unsubscribed`, `none`, `unavailable`, `refused`, `denied`. `errors` has the words to
+ * show, by field, in the shop's language; `network` and `server` are the SDK's own.
+ */
+export type Subscriptions = { ok: boolean; channels: Record<string, string>; whatsappUrl: string | null; errors: Record<string, string> };
+
 type QueuedEvent = { visitor: string; id: string; at: number; json: string };
 /** `sent` is what the server knows about it (deviceSignature). */
 type Device = { kind: 'fid' | 'token'; id: string; enabled: boolean; sent?: string; sentAt?: number };
@@ -27,6 +48,8 @@ export type Saved = {
     openedUrl?: string;
     queue: QueuedEvent[];
     device?: Device;
+    /** They turned the notifications off in the app: the phone still allows them. */
+    muted?: boolean;
     /** Missing in what the older versions kept. */
     seen?: Seen[];
 };
@@ -52,7 +75,7 @@ export type World = {
     show?: (message: Message) => void;
 };
 
-const SDK = 'react-native/1.3.0';
+const SDK = 'react-native/1.4.0';
 const BATCH_EVENTS = 50;
 const BATCH_BYTES = 240_000;
 const MAX_PROPERTIES = 8000;
@@ -106,6 +129,7 @@ export class Engine {
     private tellHalted = false;
     private tellRetryAt = 0;
     private tellFailures = 0;
+    private changing = 0; // the subscriptions on their way
 
     constructor(world: World) {
         this.world = world;
@@ -122,7 +146,7 @@ export class Engine {
 
     /** A request is on its way. */
     get busy(): boolean {
-        return this.inFlight || this.deviceInFlight || this.telling;
+        return this.inFlight || this.deviceInFlight || this.telling || this.changing > 0;
     }
 
     // What the app says
@@ -168,6 +192,71 @@ export class Engine {
         }
     }
 
+    subscribe(who: Subscriber, done: (said: Subscriptions) => void): void {
+        this.change('subscribe', who, done);
+    }
+
+    unsubscribe(who: Subscriber, done: (said: Subscriptions) => void): void {
+        this.change('unsubscribe', who, done);
+    }
+
+    /** What the customer the shop's server signed for is subscribed to. */
+    subscriptions(customer: Customer, done: (said: Subscriptions) => void): void {
+        this.change('state', { customer }, done);
+    }
+
+    /** Asked for at once and never again by itself: somebody looks at the screen and waits for the answer. */
+    private change(action: 'subscribe' | 'unsubscribe' | 'state', who: Subscriber, done: (said: Subscriptions) => void): void {
+        const channels = who.channels ?? [];
+        const others = channels.filter((c) => c !== 'push');
+        const push: Record<string, string> = channels.includes('push') ? { push: this.mute(action === 'unsubscribe') } : {};
+        if (channels.length > 0 && others.length === 0) {
+            return done({ ok: true, channels: push, whatsappUrl: null, errors: {} });
+        }
+        const email = filled(who.email);
+        const phone = filled(who.phone);
+        const { key, app } = this.world;
+        this.changing++;
+        this.world.send(
+            `/api/app/subscriptions/${action}`,
+            JSON.stringify({
+                key,
+                app_id: app.id,
+                email,
+                phone,
+                first_name: filled(who.firstName),
+                last_name: filled(who.lastName),
+                channels: others.length > 0 ? others : undefined,
+                text: filled(who.text),
+                customer: who.customer ?? undefined,
+            }),
+            (answer) => {
+                this.changing--;
+                const said = readSubscriptions(answer);
+                if (said.ok && action === 'subscribe') {
+                    const on = (c: string) => others.includes(c);
+                    this.identify({ email: on('email') ? email : undefined, phone: on('sms') || on('whatsapp') ? phone : undefined });
+                }
+                if (!said.ok && said.errors.server) {
+                    this.world.log(`The subscription wasn’t taken (${said.errors.server}).`);
+                }
+                done({ ...said, channels: { ...said.channels, ...push } });
+            },
+        );
+    }
+
+    /** The notifications of this phone, which only the app can turn off without its settings. */
+    private mute(muted: boolean): string {
+        this.state.muted = muted || undefined;
+        const device = this.state.device;
+        if (device) {
+            this.world.save(this.state);
+            this.work();
+        }
+
+        return muted ? 'unsubscribed' : !device ? 'unavailable' : device.enabled ? 'subscribed' : 'denied';
+    }
+
     /** Counts the click and gives the link of the notification; null when it isn't one of ours. */
     pushOpened(data: Record<string, unknown> | null | undefined): string | null {
         const push = readPush(data);
@@ -200,7 +289,7 @@ export class Engine {
                 device = { kind: call.kind, id: call.id, enabled: call.enabled };
             }
         }
-        this.state = { visitor: device ? newVisitor() : '', queue: [], device };
+        this.state = { visitor: device ? newVisitor() : '', queue: [], device, muted: device ? this.state.muted : undefined };
         this.hurry = false;
         this.flushAt = this.retryAt = this.failures = 0;
         this.world.save(device ? this.state : null);
@@ -613,7 +702,11 @@ export class Engine {
     private get deviceSignature(): string {
         const device = this.state.device;
 
-        return device ? `${device.kind}:${device.id}|${device.enabled}|${this.world.app.version}|${this.state.visitor}` : '';
+        return device ? `${device.kind}:${device.id}|${this.reachable}|${this.world.app.version}|${this.state.visitor}` : '';
+    }
+
+    private get reachable(): boolean {
+        return this.state.device?.enabled === true && !this.state.muted;
     }
 
     private get deviceDue(): boolean {
@@ -636,7 +729,7 @@ export class Engine {
                 key: world.key,
                 [device.kind]: device.id,
                 platform: world.app.platform,
-                enabled: device.enabled,
+                enabled: this.reachable,
                 app_id: world.app.id,
                 app_version: world.app.version,
                 visitor: state.visitor,
@@ -671,6 +764,29 @@ export function readPush(data: Record<string, unknown> | null | undefined): { id
     const id = data?.qs_id;
 
     return typeof id === 'string' && PUSH_ID.test(id) ? { id, link: filled(data?.qs_url) ?? filled(data?.url) ?? null } : null;
+}
+
+function readSubscriptions(answer: Answer): Subscriptions {
+    const reply = read(answer.body);
+    const channels = reply?.channels;
+    if (answer.status === 200 && typeof channels === 'object' && channels !== null) {
+        const said = Object.entries(channels as Record<string, { status?: unknown; url?: unknown } | null>);
+
+        return {
+            ok: true,
+            channels: Object.fromEntries(said.map(([channel, of]) => [channel, String(of?.status ?? '')])),
+            whatsappUrl: said.map(([, of]) => filled(of?.url)).find((url) => url) ?? null,
+            errors: {},
+        };
+    }
+    const errors = Object.entries(typeof reply?.errors === 'object' && reply.errors !== null ? reply.errors : {}).filter(([, words]) => typeof words === 'string') as [string, string][];
+
+    return {
+        ok: false,
+        channels: {},
+        whatsappUrl: null,
+        errors: errors.length > 0 ? Object.fromEntries(errors) : answer.status === 0 ? { network: 'No internet connection.' } : { server: `HTTP ${answer.status}` },
+    };
 }
 
 function delay(failures: number, retryAfter = 0): number {

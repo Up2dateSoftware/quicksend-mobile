@@ -13,6 +13,7 @@ import 'src/engine.dart';
 import 'src/stage.dart';
 
 export 'src/client.dart' show QuickSendStorage;
+export 'src/engine.dart' show QuickSendCustomer, QuickSendSubscriptions;
 export 'src/messages_view.dart' show QuickSendMessages;
 
 enum QuickSendConsent {
@@ -23,7 +24,10 @@ enum QuickSendConsent {
   wait,
 }
 
-/// Nothing here throws or has to be awaited.
+/// What somebody can subscribe to. [push] is this phone's notifications.
+enum QuickSendChannel { email, sms, whatsapp, push }
+
+/// Nothing here throws; only the subscriptions have an answer to wait for.
 ///
 /// ```dart
 /// QuickSend.start(key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0');
@@ -113,6 +117,52 @@ abstract final class QuickSend {
   static void setPushToken(String token, {bool enabled = true}) =>
       _run((engine) => engine.setPush('token', token, enabled: enabled));
 
+  /// Somebody subscribes, from a screen of the app. [text] is what they read and agreed to, kept as the proof. The email may
+  /// ask for a click, and an SMS always does. For WhatsApp open `whatsappUrl` from the answer, with url_launcher: the chat
+  /// has the word already written, and who sends it is subscribed.
+  static Future<QuickSendSubscriptions> subscribe({
+    required List<QuickSendChannel> channels,
+    String? email,
+    String? phone,
+    String? firstName,
+    String? lastName,
+    String? text,
+    QuickSendCustomer? customer,
+  }) {
+    final who = Subscriber(
+      email: email,
+      phone: phone,
+      firstName: firstName,
+      lastName: lastName,
+      channels: [for (final c in channels) c.name],
+      text: text,
+      customer: customer,
+    );
+
+    return _asks((engine, done) => engine.subscribe(who, done));
+  }
+
+  /// Somebody leaves, at once: from the [channels] named, or from all of the email or the phone given.
+  static Future<QuickSendSubscriptions> unsubscribe({
+    String? email,
+    String? phone,
+    List<QuickSendChannel> channels = const [],
+    QuickSendCustomer? customer,
+  }) {
+    final who = Subscriber(
+      email: email,
+      phone: phone,
+      channels: [for (final c in channels) c.name],
+      customer: customer,
+    );
+
+    return _asks((engine, done) => engine.unsubscribe(who, done));
+  }
+
+  /// What the customer your server signed for is subscribed to, for a screen of preferences.
+  static Future<QuickSendSubscriptions> subscriptions(QuickSendCustomer customer) =>
+      _asks((engine, done) => engine.subscriptions(customer, done));
+
   /// A notification was opened: the click is counted. Gives the link to show in the app, or null when
   /// the notification isn't from QuickSend. [data] is the message's data.
   static String? pushOpened(Map<String, Object?> data) => _client?.pushOpened(data);
@@ -123,6 +173,15 @@ abstract final class QuickSend {
 
   /// Sends what waits now. The SDK does it by itself; useful in tests.
   static void flush() => _run((engine) => engine.flush());
+
+  static Future<QuickSendSubscriptions> _asks(
+    void Function(Engine engine, void Function(QuickSendSubscriptions said) done) ask,
+  ) {
+    _run((_) {}); // says in the console when nothing started
+
+    return _client?.asks(ask) ??
+        Future.value(const QuickSendSubscriptions(ok: false, errors: {'server': 'QuickSend.start was not called.'}));
+  }
 
   static void _run(void Function(Engine engine) work) {
     final client = _client;

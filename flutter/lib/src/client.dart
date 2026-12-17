@@ -85,6 +85,16 @@ class Client {
     }
   }
 
+  /// What the app waits for: the answer always comes, also without a network.
+  Future<QuickSendSubscriptions> asks(
+    void Function(Engine engine, void Function(QuickSendSubscriptions said) done) ask,
+  ) {
+    final done = Completer<QuickSendSubscriptions>();
+    run((engine) => ask(engine, done.complete));
+
+    return done.future;
+  }
+
   String? pushOpened(Map<String, Object?> data) {
     final push = Engine.readPush(data);
     if (push != null) run((engine) => engine.pushOpened(data));

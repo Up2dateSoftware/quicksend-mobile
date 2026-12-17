@@ -13,6 +13,12 @@ internal class AppInfo(val id: String, val version: String, val platform: String
 /** What the server said; status 0 is no network, [retryAfter] is in seconds. */
 internal class Answer(val status: Int, val body: String? = null, val retryAfter: Double? = null)
 
+/** Who comes in or leaves, and on what: email, sms, whatsapp, push. [text] is what they read and agreed to. */
+internal class Subscriber(
+    val email: String? = null, val phone: String? = null, val firstName: String? = null, val lastName: String? = null,
+    val channels: List<String> = emptyList(), val text: String? = null, val customer: QuickSend.Customer? = null,
+)
+
 /**
  * The rules of the SDK (quicksend.ro/docs/api#aplicatii), the same on every platform
  * (cases.json): the queue, the visitor, the batches and their retries. No threads, clock, disk or
@@ -70,6 +76,7 @@ internal class Engine(
     private var tellHalted = false
     private var tellRetryAt = 0L
     private var tellFailures = 0
+    private var changing = 0 // the subscriptions on their way
 
     init {
         work()
@@ -78,7 +85,7 @@ internal class Engine(
     val queued: Int get() = state.queue.size
 
     /** A request is on its way. */
-    val busy: Boolean get() = inFlight || deviceInFlight || telling
+    val busy: Boolean get() = inFlight || deviceInFlight || telling || changing > 0
 
     // What the app says
 
@@ -110,6 +117,60 @@ internal class Engine(
         if (id.isNotEmpty()) take(Call.Push(kind, id, enabled))
     }
 
+    fun subscribe(who: Subscriber, done: (QuickSend.Subscriptions) -> Unit) = change("subscribe", who, done)
+
+    fun unsubscribe(who: Subscriber, done: (QuickSend.Subscriptions) -> Unit) = change("unsubscribe", who, done)
+
+    /** What the customer the shop's server signed for is subscribed to. */
+    fun subscriptions(customer: QuickSend.Customer, done: (QuickSend.Subscriptions) -> Unit) = change("state", Subscriber(customer = customer), done)
+
+    /** Asked for at once and never again by itself: somebody looks at the screen and waits for the answer. */
+    private fun change(action: String, who: Subscriber, done: (QuickSend.Subscriptions) -> Unit) {
+        val others = who.channels.filter { it != "push" }
+        val push = if ("push" in who.channels) mapOf("push" to mute(action == "unsubscribe")) else emptyMap()
+        if (who.channels.isNotEmpty() && others.isEmpty()) return done(QuickSend.Subscriptions(true, push))
+        val email = who.email.filled()
+        val phone = who.phone.filled()
+        val body = mapOf(
+            "key" to key, "app_id" to app.id, "email" to email, "phone" to phone, "first_name" to who.firstName.filled(), "last_name" to who.lastName.filled(),
+            "channels" to others.ifEmpty { null }, "text" to who.text.filled(),
+            "customer" to who.customer?.let { mapOf("email" to it.email, "at" to it.at, "signature" to it.signature) },
+        ).filterValues { it != null }
+        changing++
+        send("/api/app/subscriptions/$action", Json.write(body) ?: "{}") { answer ->
+            changing--
+            val said = read(answer)
+            if (said.ok && action == "subscribe") {
+                identify(email.takeIf { "email" in others }, phone.takeIf { "sms" in others || "whatsapp" in others })
+            }
+            said.errors["server"]?.let { log("The subscription wasn’t taken ($it).") }
+            done(QuickSend.Subscriptions(said.ok, said.channels + push, said.whatsappUrl, said.errors))
+        }
+    }
+
+    /** The notifications of this phone, which only the app can turn off without its settings. */
+    private fun mute(muted: Boolean): String {
+        state.muted = muted
+        if (state.device != null) {
+            save(state)
+            work()
+        }
+        val device = state.device
+        return if (muted) "unsubscribed" else if (device == null) "unavailable" else if (device.enabled) "subscribed" else "denied"
+    }
+
+    private fun read(answer: Answer): QuickSend.Subscriptions {
+        val reply = Json.read(answer.body)
+        val channels = reply?.optJSONObject("channels")
+        if (answer.status == 200 && channels != null) {
+            val of = channels.keys().asSequence().mapNotNull { name -> channels.optJSONObject(name)?.let { name to it } }.toMap()
+            return QuickSend.Subscriptions(true, of.mapValues { it.value.optString("status") }, of.values.firstNotNullOfOrNull { it.optString("url").filled() })
+        }
+        val wrong = reply?.optJSONObject("errors")
+        val errors = wrong?.keys()?.asSequence()?.associateWith { wrong.optString(it) }.orEmpty()
+        return QuickSend.Subscriptions(false, errors = errors.ifEmpty { if (answer.status == 0) mapOf("network" to "No internet connection.") else mapOf("server" to "HTTP ${answer.status}") })
+    }
+
     /** Counts the click and gives the link of the notification; null when it isn't one of ours. */
     fun pushOpened(data: Map<String, String>): String? {
         val id = data["qs_id"]?.takeIf { PUSH_ID.matches(it) } ?: return null
@@ -132,8 +193,10 @@ internal class Engine(
         // Only the phone's registration stays, tied to nobody: the notifications have their own permission.
         val push = calls.mapNotNull { it.second as? Call.Push }.lastOrNull()
         val device = push?.let { Saved.Device(it.kind, it.id, it.enabled) } ?: state.device
+        val muted = state.muted
         state = Saved()
         state.device = device
+        state.muted = muted && device != null
         hurry = false
         flushAt = 0
         retryAt = 0
@@ -470,7 +533,9 @@ internal class Engine(
     }
 
     private val deviceSignature: String
-        get() = state.device?.let { "${it.kind}:${it.id}|${it.enabled}|${app.version}|${state.visitor}" } ?: ""
+        get() = state.device?.let { "${it.kind}:${it.id}|$reachable|${app.version}|${state.visitor}" } ?: ""
+
+    private val reachable: Boolean get() = state.device?.enabled == true && !state.muted
 
     private val deviceDue: Boolean
         get() = state.device?.let { it.sent != deviceSignature || now() - (it.sentAt ?: 0) >= DEVICE_REFRESH } ?: false
@@ -481,7 +546,7 @@ internal class Engine(
         val signature = deviceSignature
         deviceInFlight = true
         val body = Json.write(mapOf(
-            "key" to key, device.kind to device.id, "platform" to app.platform, "enabled" to device.enabled,
+            "key" to key, device.kind to device.id, "platform" to app.platform, "enabled" to reachable,
             "app_id" to app.id, "app_version" to app.version, "visitor" to state.visitor, "test" to test,
         )) ?: "{}"
         send("/api/push/devices", body) { deviceAnswered(it, signature) }
@@ -512,7 +577,7 @@ internal class Engine(
     }
 
     companion object {
-        const val SDK = "kotlin/1.3.0"
+        const val SDK = "kotlin/1.4.0"
         const val BATCH_EVENTS = 50
         const val BATCH_BYTES = 240_000
         const val MAX_PROPERTIES = 8000

@@ -43,6 +43,7 @@ private class Runner(private val case: JSONObject) {
     private val visitors = HashMap<String, String>()
     private val uids = HashMap<String, String>()
     private val shows = ArrayDeque<Message>()
+    private val heard = ArrayList<QuickSend.Subscriptions>()
     private lateinit var engine: Engine
 
     private fun open() {
@@ -74,6 +75,7 @@ private class Runner(private val case: JSONObject) {
                     looked!!.done(Answer(status, it.optString("body", if (status == 200) "{\"accepted\":1,\"refused\":[]}" else ""), if (it.has("retryAfter")) it.getDouble("retryAfter") else null))
                 }
                 item.has("shows") -> shows(item.optJSONObject("shows"))
+                item.has("heard") -> heard(item.optJSONObject("heard"))
                 item.has("sent") -> sent(item.optJSONObject("sent"))
                 else -> throw AssertionError("step $step: unknown")
             }
@@ -102,10 +104,26 @@ private class Runner(private val case: JSONObject) {
             "closed" -> engine.closed()
             "dropped" -> engine.dropped()
             "setPush" -> engine.setPush(if (args.has("fid")) "fid" else "token", text("fid") ?: text("token")!!, args.optBoolean("enabled", true))
+            "subscribe" -> engine.subscribe(who(args)) { heard.add(it) }
+            "unsubscribe" -> engine.unsubscribe(who(args)) { heard.add(it) }
+            "subscriptions" -> engine.subscriptions(who(args).customer!!) { heard.add(it) }
             "pushOpened" -> equal("returns", if (item.isNull("returns")) null else item.getString("returns"),
                 engine.pushOpened(map(args.getJSONObject("data")).mapValues { it.value.toString() }))
             else -> throw AssertionError("step $step: unknown call $name")
         }
+    }
+
+    private fun who(args: JSONObject): Subscriber {
+        fun text(key: String): String? = if (args.has(key)) args.getString(key) else null
+        val channels = args.optJSONArray("channels")
+        val customer = args.optJSONObject("customer")?.let { QuickSend.Customer(it.getString("email"), it.getLong("at"), it.getString("signature")) }
+        return Subscriber(text("email"), text("phone"), text("first_name"), text("last_name"), List(channels?.length() ?: 0) { channels!!.getString(it) }, text("text"), customer)
+    }
+
+    private fun heard(expected: JSONObject?) {
+        val wanted = expected?.let { listOf(listOf(it.getBoolean("ok"), map(it.getJSONObject("channels")), if (it.isNull("whatsapp_url")) null else it.getString("whatsapp_url"), map(it.getJSONObject("errors")))) } ?: emptyList()
+        equal("heard", wanted, heard.map { listOf(it.ok, it.channels, it.whatsappUrl, it.errors) })
+        heard.clear()
     }
 
     private fun shows(expected: JSONObject?) {

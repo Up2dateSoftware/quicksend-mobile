@@ -5,7 +5,8 @@
         "Steps: `call` (with `args`, `times`, and `returns` for what it gives back); `advance`; `sent` (the next request not looked at yet: its path and what its body must have; null = there is none); `answer` (to the last request looked at: status 0 = no network); `queue` (how many events wait); `stored` (whether anything is on the disk); `restart` (the app is opened again, with the same storage).",
         "In `sent`: `visitor` is a name, the same name the same visitor, another name another one; `events` are the batch's events, each with at least these fields (null = the field is missing): all of them, or the first ones when `count` says how many there are; `same` = the same event IDs as in the request before it; `body` are fields of the body itself.",
         "The messages in the app are on only in the cases that start with `messages`: the others must send nothing more than before. `shows` is what the app is asked to show since the last look (null = nothing), with at least these fields; `foreground`, `background`, `shown`, `clicked` (with `button`), `closed`, `dropped` (it could not be shown) and `hold` (with `on`) are calls too.",
-        "In `sent`, `seen` are the things told about the messages: `uid` is a name, as `visitor` is."
+        "In `sent`, `seen` are the things told about the messages: `uid` is a name, as `visitor` is.",
+        "`subscribe`, `unsubscribe` and `subscriptions` answer the app: `heard` is what it heard since the last look (null = nothing yet): `ok`, `channels` (each with its status), `whatsapp_url` and `errors`, all of them as they are."
     ],
     "cases": [
         {
@@ -530,6 +531,103 @@
         {
             "name": "someone else's notification is left alone",
             "steps": [{ "call": "pushOpened", "args": { "data": { "comanda": "1001" } }, "returns": null }, { "sent": null }]
+        },
+        {
+            "name": "who subscribes is asked for at once, the app hears each channel, and the visitor is known from then on",
+            "steps": [
+                { "call": "screen", "args": { "name": "Cont" } },
+                { "call": "subscribe", "args": { "email": " ana@exemplu.ro ", "phone": "0722123456", "first_name": "Ana", "channels": ["email", "whatsapp"], "text": "Vreau noutăți" } },
+                {
+                    "sent": {
+                        "path": "/api/app/subscriptions/subscribe",
+                        "body": { "key": "qstestkey000000000000001", "app_id": "ro.magazin.app", "email": "ana@exemplu.ro", "phone": "0722123456", "first_name": "Ana", "last_name": null, "channels": ["email", "whatsapp"], "text": "Vreau noutăți", "customer": null }
+                    }
+                },
+                { "heard": null },
+                { "answer": { "status": 200, "body": "{\"channels\":{\"email\":{\"status\":\"pending\"},\"whatsapp\":{\"status\":\"open\",\"url\":\"https://wa.me/40311234567?text=ABONARE\"}}}" } },
+                { "heard": { "ok": true, "channels": { "email": "pending", "whatsapp": "open" }, "whatsapp_url": "https://wa.me/40311234567?text=ABONARE", "errors": {} } },
+                { "sent": { "path": "/t/qstestkey000000000000001/app", "events": [{ "e": "screen_view" }, { "e": "identify", "email": "ana@exemplu.ro", "phone": "0722123456" }] } }
+            ]
+        },
+        {
+            "name": "what is wrong comes with its words, and nothing is tried again by itself",
+            "steps": [
+                { "call": "subscribe", "args": { "email": "ana", "channels": ["email"] } },
+                { "sent": { "path": "/api/app/subscriptions/subscribe" } },
+                { "answer": { "status": 422, "body": "{\"errors\":{\"email\":\"Verifică adresa de email.\"}}" } },
+                { "heard": { "ok": false, "channels": {}, "whatsapp_url": null, "errors": { "email": "Verifică adresa de email." } } },
+                { "call": "subscribe", "args": { "email": "ana@exemplu.ro", "channels": ["email"] } },
+                { "sent": { "path": "/api/app/subscriptions/subscribe" } },
+                { "answer": { "status": 0 } },
+                { "heard": { "ok": false, "channels": {}, "whatsapp_url": null, "errors": { "network": "No internet connection." } } },
+                { "call": "subscribe", "args": { "email": "ana@exemplu.ro", "channels": ["email"] } },
+                { "sent": { "path": "/api/app/subscriptions/subscribe" } },
+                { "answer": { "status": 200, "body": "<html>Hotel</html>" } },
+                { "heard": { "ok": false, "channels": {}, "whatsapp_url": null, "errors": { "server": "HTTP 200" } } },
+                { "advance": 700 },
+                { "sent": null },
+                { "queue": 0 }
+            ]
+        },
+        {
+            "name": "who leaves does it at once, and isn't taken for the visitor",
+            "steps": [
+                { "call": "unsubscribe", "args": { "email": "ana@exemplu.ro" } },
+                { "sent": { "path": "/api/app/subscriptions/unsubscribe", "body": { "email": "ana@exemplu.ro", "channels": null } } },
+                { "answer": { "status": 200, "body": "{\"channels\":{\"email\":{\"status\":\"unsubscribed\"}}}" } },
+                { "heard": { "ok": true, "channels": { "email": "unsubscribed" }, "whatsapp_url": null, "errors": {} } },
+                { "advance": 60 },
+                { "sent": null }
+            ]
+        },
+        {
+            "name": "the customer the shop's server signed for hears what they are subscribed to",
+            "steps": [
+                { "call": "subscriptions", "args": { "customer": { "email": "ana@exemplu.ro", "at": 1765700000, "signature": "abc" } } },
+                { "sent": { "path": "/api/app/subscriptions/state", "body": { "customer": { "email": "ana@exemplu.ro", "at": 1765700000, "signature": "abc" }, "email": null } } },
+                { "answer": { "status": 200, "body": "{\"channels\":{\"email\":{\"status\":\"subscribed\"},\"sms\":{\"status\":\"none\"}}}" } },
+                { "heard": { "ok": true, "channels": { "email": "subscribed", "sms": "none" }, "whatsapp_url": null, "errors": {} } }
+            ]
+        },
+        {
+            "name": "the phone's own notifications go off and on with the others, and stay so when the app is opened again",
+            "steps": [
+                { "call": "subscribe", "args": { "channels": ["push"] } },
+                { "heard": { "ok": true, "channels": { "push": "unavailable" }, "whatsapp_url": null, "errors": {} } },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": { "path": "/api/push/devices", "body": { "enabled": true } } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "call": "unsubscribe", "args": { "channels": ["push"] } },
+                { "heard": { "ok": true, "channels": { "push": "unsubscribed" }, "whatsapp_url": null, "errors": {} } },
+                { "sent": { "path": "/api/push/devices", "body": { "enabled": false } } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "restart": true },
+                { "call": "setPush", "args": { "fid": "fid-1" } },
+                { "sent": null },
+                { "call": "subscribe", "args": { "email": "ana@exemplu.ro", "channels": ["email", "push"] } },
+                { "sent": { "path": "/api/push/devices", "body": { "enabled": true } } },
+                { "answer": { "status": 200, "body": "{\"ok\":true}" } },
+                { "sent": { "path": "/api/app/subscriptions/subscribe", "body": { "channels": ["email"] } } },
+                { "answer": { "status": 200, "body": "{\"channels\":{\"email\":{\"status\":\"subscribed\"}}}" } },
+                { "heard": { "ok": true, "channels": { "email": "subscribed", "push": "subscribed" }, "whatsapp_url": null, "errors": {} } },
+                { "call": "setPush", "args": { "fid": "fid-1", "enabled": false } },
+                { "call": "subscribe", "args": { "channels": ["push"] } },
+                { "heard": { "ok": true, "channels": { "push": "denied" }, "whatsapp_url": null, "errors": {} } }
+            ]
+        },
+        {
+            "name": "before the consent, or without it, they may still subscribe: the visitor isn't tied to them",
+            "start": { "consent": "wait" },
+            "steps": [
+                { "call": "subscribe", "args": { "email": "ana@exemplu.ro", "channels": ["email"] } },
+                { "sent": { "path": "/api/app/subscriptions/subscribe", "body": { "visitor": null } } },
+                { "answer": { "status": 200, "body": "{\"channels\":{\"email\":{\"status\":\"subscribed\"}}}" } },
+                { "heard": { "ok": true, "channels": { "email": "subscribed" }, "whatsapp_url": null, "errors": {} } },
+                { "call": "consent", "args": { "given": false } },
+                { "advance": 60 },
+                { "sent": null },
+                { "stored": false }
+            ]
         },
         {
             "name": "the messages are asked for when the app opens, and what became of one is told",

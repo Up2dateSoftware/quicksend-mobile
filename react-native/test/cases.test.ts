@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Engine } from '../src/engine.ts';
-import type { Answer, Properties } from '../src/engine.ts';
+import type { Answer, Properties, Subscriptions } from '../src/engine.ts';
 import { sha256 } from '../src/hash.ts';
 import type { Message } from '../src/messages.ts';
 
@@ -34,6 +34,7 @@ function runCase(item: Json): void {
     const visitors = new Map<string, string>();
     const uids = new Map<string, string>();
     const shows: Message[] = [];
+    const heard: Subscriptions[] = [];
     const options: Json = item.start ?? {};
     const equal = (actual: unknown, wanted: unknown, what: string) => assert.deepEqual(actual, wanted, `step ${step}: ${what}`);
 
@@ -137,6 +138,9 @@ function runCase(item: Json): void {
             closed: () => engine.closed(),
             dropped: () => engine.dropped(),
             setPush: () => engine.setPush(args as { fid: string }),
+            subscribe: () => engine.subscribe({ ...args, firstName: args.first_name, lastName: args.last_name }, (said) => void heard.push(said)),
+            unsubscribe: () => engine.unsubscribe(args, (said) => void heard.push(said)),
+            subscriptions: () => engine.subscriptions(args.customer, (said) => void heard.push(said)),
             pushOpened: () => equal(engine.pushOpened(args.data), of.returns, 'returns'),
         };
         assert.ok(calls[name], `step ${step}: unknown call ${name}`);
@@ -170,6 +174,9 @@ function runCase(item: Json): void {
                 fields(of.shows, message, 'shows');
                 equal(shows.length, 0, 'one at a time');
             }
+        } else if ('heard' in of) {
+            const all = heard.splice(0).map(({ whatsappUrl, ...said }) => ({ ...said, whatsapp_url: whatsappUrl }));
+            equal(all, of.heard === null ? [] : [of.heard], 'heard');
         } else if ('sent' in of) {
             sent(of.sent);
         } else {

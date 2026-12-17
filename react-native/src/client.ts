@@ -1,5 +1,5 @@
 import { Engine, readPush } from './engine.ts';
-import type { Answer, AppInfo, Saved } from './engine.ts';
+import type { Answer, AppInfo, Saved, Subscriptions } from './engine.ts';
 import type { Message } from './messages.ts';
 
 /** AsyncStorage, or anything that keeps texts by a name. */
@@ -64,6 +64,11 @@ export class Client {
         } else {
             this.early.push(work);
         }
+    }
+
+    /** What the app waits for: the answer always comes, also without a network. */
+    asks(ask: (engine: Engine, done: (said: Subscriptions) => void) => void): Promise<Subscriptions> {
+        return new Promise((done) => this.run((engine) => ask(engine, done)));
     }
 
     pushOpened(data: Record<string, unknown> | null | undefined): string | null {

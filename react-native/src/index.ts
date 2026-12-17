@@ -1,13 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState, Dimensions, Platform } from 'react-native';
+import { AppState, Dimensions, Linking, Platform } from 'react-native';
 import { Client } from './client.ts';
 import type { Storage } from './client.ts';
-import type { Properties, PushId } from './engine.ts';
+import type { Customer, Engine, Properties, PushId, Subscriber, Subscriptions } from './engine.ts';
 import { stage } from './stage.ts';
 
 export { QuickSendMessages } from './QuickSendMessages.tsx';
 export type { QuickSendMessagesProps } from './QuickSendMessages.tsx';
-export type { Properties, PushId, Storage };
+export type { Customer, Properties, PushId, Storage, Subscriber, Subscriptions };
 
 export type StartOptions = {
     /** The tracking key, from Settings › Technical setup & API. Never the REST key (sk_live_…). */
@@ -35,6 +35,12 @@ function run(work: Parameters<Client['run']>[0]): void {
     }
 }
 
+function asks(ask: (engine: Engine, done: (said: Subscriptions) => void) => void): Promise<Subscriptions> {
+    run(() => undefined); // says in the console when nothing started
+
+    return client?.asks(ask) ?? Promise.resolve({ ok: false, channels: {}, whatsappUrl: null, errors: { server: 'QuickSend.start was not called.' } });
+}
+
 function tablet(): boolean {
     if (Platform.OS === 'ios') {
         return Platform.isPad;
@@ -56,7 +62,7 @@ function copy(properties: Properties | undefined): Properties | undefined {
 /**
  * QuickSend in a React Native app: the same events as on the site, who the customer is, the phone's
  * registration for push, and, with <QuickSendMessages />, the messages shown in the app. Nothing here
- * throws or has to be awaited.
+ * throws; only the subscriptions have an answer to wait for.
  *
  *     QuickSend.start({ key: 'CHEIA_DE_TRACKING', appId: 'ro.magazin.app', version: '3.2.0' });
  *     QuickSend.screen('Produs', { product_id: '755' });
@@ -131,6 +137,30 @@ export const QuickSend = {
      */
     setPush(push: PushId): void {
         run((engine) => engine.setPush(push));
+    },
+
+    /**
+     * Somebody subscribes, from a screen of the app: `channels` are email, sms, whatsapp and push, `text` is what they read
+     * and agreed to, kept as the proof. The email may ask for a click, an SMS always does, and for WhatsApp the chat opens
+     * with the word already written (`open: false` leaves `whatsappUrl` to you).
+     */
+    async subscribe({ open = true, ...who }: Subscriber & { channels: string[]; open?: boolean }): Promise<Subscriptions> {
+        const said = await asks((engine, done) => engine.subscribe(who, done));
+        if (open && said.whatsappUrl) {
+            Linking.openURL(said.whatsappUrl).catch(() => undefined);
+        }
+
+        return said;
+    },
+
+    /** Somebody leaves, at once: from the `channels` named, or from all of the email or the phone given. */
+    unsubscribe(who: Subscriber): Promise<Subscriptions> {
+        return asks((engine, done) => engine.unsubscribe(who, done));
+    },
+
+    /** What the customer your server signed for is subscribed to, for a screen of preferences. */
+    subscriptions(customer: Customer): Promise<Subscriptions> {
+        return asks((engine, done) => engine.subscriptions(customer, done));
     },
 
     /**

@@ -1,6 +1,6 @@
 # QuickSend for mobile apps
 
-The SDKs that send the events of a mobile app to [QuickSend](https://quicksend.ro/en): screens, viewed products, the cart, orders. They recognize the customer, register their phone for push notifications and, from 1.1.0 on, show the in-app messages written in QuickSend.
+The SDKs that send the events of a mobile app to [QuickSend](https://quicksend.ro/en): screens, viewed products, the cart, orders. They recognize the customer, register their phone for push notifications and, from 1.1.0 on, show the in-app messages written in QuickSend. From 1.4.0 on, customers can subscribe and unsubscribe from a screen of the app.
 
 | For | Package | Folder |
 | --- | --- | --- |

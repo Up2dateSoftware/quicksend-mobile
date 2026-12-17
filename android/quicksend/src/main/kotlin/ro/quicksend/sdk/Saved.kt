@@ -20,6 +20,7 @@ internal class Saved {
     var openedUrl: String? = null
     var queue: List<Event> = emptyList()
     var device: Device? = null
+    var muted = false // they turned the notifications off in the app: the phone still allows them
     var seen: List<Seen> = emptyList()
 
     fun write(): String = JSONObject().apply {
@@ -36,6 +37,7 @@ internal class Saved {
                 seen.forEach { list.put(JSONObject().put("uid", it.uid).put("visitor", it.visitor).put("id", it.id).put("did", it.did).put("at", it.at).putOpt("button", it.button)) }
             })
         }
+        if (muted) put("muted", true)
         device?.let {
             put("device", JSONObject().put("kind", it.kind).put("id", it.id).put("enabled", it.enabled).putOpt("sent", it.sent).putOpt("sentAt", it.sentAt))
         }
@@ -57,6 +59,7 @@ internal class Saved {
                     seen = List(told?.length() ?: 0) { i ->
                         told!!.getJSONObject(i).let { Seen(it.getString("uid"), it.getString("visitor"), it.getInt("id"), it.getString("did"), it.getLong("at"), it.number("button")?.toInt()) }
                     }
+                    muted = json.optBoolean("muted")
                     device = json.optJSONObject("device")?.let { Device(it.getString("kind"), it.getString("id"), it.getBoolean("enabled"), it.text("sent"), it.number("sentAt")) }
                 }
             } catch (_: Exception) {

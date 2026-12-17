@@ -1,6 +1,6 @@
 {
     "name": "@quicksend.ro/react-native",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "QuickSend for React Native apps: events, customer recognition, push notifications and in-app messages.",
     "keywords": [
         "react-native",

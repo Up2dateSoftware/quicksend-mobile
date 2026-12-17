@@ -24,6 +24,58 @@ class Answer {
   final num? retryAfter;
 }
 
+/// Whom your own server signed for, as for the loyalty widget: [at] in seconds, [signature] the HMAC-SHA256 of `email|at`.
+class QuickSendCustomer {
+  const QuickSendCustomer({required this.email, required this.at, required this.signature});
+
+  final String email;
+  final int at;
+  final String signature;
+}
+
+/// What became of a subscription.
+class QuickSendSubscriptions {
+  const QuickSendSubscriptions({
+    required this.ok,
+    this.channels = const {},
+    this.whatsappUrl,
+    this.errors = const {},
+  });
+
+  final bool ok;
+
+  /// The status of each channel: `subscribed`, `pending` (a link to tap, in an email or an SMS), `open` (WhatsApp, at
+  /// [whatsappUrl]), `unsubscribed`, `none`, `unavailable`, `refused`, `denied`.
+  final Map<String, String> channels;
+
+  /// The chat with the shop, with the word already written: open it (url_launcher), and who sends it is subscribed.
+  final Uri? whatsappUrl;
+
+  /// The words to show, by field, in the shop's language; `network` and `server` are the SDK's own.
+  final Map<String, String> errors;
+}
+
+/// Who comes in or leaves, and on what: email, sms, whatsapp, push. [text] is what they read and agreed to.
+class Subscriber {
+  const Subscriber({
+    this.email,
+    this.phone,
+    this.firstName,
+    this.lastName,
+    this.channels = const [],
+    this.text,
+    this.customer,
+  });
+
+  final String? email;
+  final String? phone;
+  final String? firstName;
+  final String? lastName;
+  final List<String> channels;
+  final String? text;
+  final QuickSendCustomer? customer;
+}
+
 class SavedEvent {
   const SavedEvent(this.visitor, this.id, this.at, this.json);
 
@@ -72,6 +124,7 @@ class Saved {
         ..phone = json['phone'] as String?
         ..lastEvent = json['lastEvent'] as int?
         ..openedUrl = json['openedUrl'] as String?
+        ..muted = json['muted'] == true
         ..queue = [
           for (final e in (json['queue'] as List<dynamic>).cast<Map<String, dynamic>>())
             SavedEvent(e['visitor'] as String, e['id'] as String, e['at'] as int, e['json'] as String),
@@ -109,6 +162,9 @@ class Saved {
   String? openedUrl;
   List<SavedEvent> queue = [];
   SavedDevice? device;
+
+  /// They turned the notifications off in the app: the phone still allows them.
+  bool muted = false;
   List<SavedSeen> seen = [];
 
   String write() {
@@ -120,6 +176,7 @@ class Saved {
       'phone': phone,
       'lastEvent': lastEvent,
       'openedUrl': openedUrl,
+      if (muted) 'muted': true,
       'queue': [
         for (final e in queue) {'visitor': e.visitor, 'id': e.id, 'at': e.at, 'json': e.json},
       ],
@@ -196,7 +253,7 @@ class Engine {
     _work();
   }
 
-  static const _sdk = 'flutter/1.3.0';
+  static const _sdk = 'flutter/1.4.0';
   static const _batchEvents = 50;
   static const _batchBytes = 240000;
   static const _maxProperties = 8000;
@@ -252,11 +309,12 @@ class Engine {
   bool _tellHalted = false;
   int _tellRetryAt = 0;
   int _tellFailures = 0;
+  int _changing = 0; // the subscriptions on their way
 
   int get queued => _state.queue.length;
 
   /// A request is on its way.
-  bool get busy => _inFlight || _deviceInFlight || _telling;
+  bool get busy => _inFlight || _deviceInFlight || _telling || _changing > 0;
 
   // What the app says
 
@@ -296,6 +354,104 @@ class Engine {
     if (id.isNotEmpty) _take(_Push(kind, id, enabled: enabled));
   }
 
+  void subscribe(Subscriber who, void Function(QuickSendSubscriptions said) done) => _change('subscribe', who, done);
+
+  void unsubscribe(Subscriber who, void Function(QuickSendSubscriptions said) done) =>
+      _change('unsubscribe', who, done);
+
+  /// What the customer the shop's server signed for is subscribed to.
+  void subscriptions(QuickSendCustomer customer, void Function(QuickSendSubscriptions said) done) =>
+      _change('state', Subscriber(customer: customer), done);
+
+  /// Asked for at once and never again by itself: somebody looks at the screen and waits for the answer.
+  void _change(String action, Subscriber who, void Function(QuickSendSubscriptions said) done) {
+    final others = who.channels.where((c) => c != 'push').toList();
+    final push = {if (who.channels.contains('push')) 'push': _mute(action == 'unsubscribe')};
+    if (who.channels.isNotEmpty && others.isEmpty) return done(QuickSendSubscriptions(ok: true, channels: push));
+    final email = _filled(who.email);
+    final phone = _filled(who.phone);
+    final body = {
+      'key': key,
+      'app_id': app.id,
+      'email': email,
+      'phone': phone,
+      'first_name': _filled(who.firstName),
+      'last_name': _filled(who.lastName),
+      'channels': others.isEmpty ? null : others,
+      'text': _filled(who.text),
+      'customer': switch (who.customer) {
+        null => null,
+        final c => {'email': c.email, 'at': c.at, 'signature': c.signature},
+      },
+    }..removeWhere((_, value) => value == null);
+    _changing++;
+    send('/api/app/subscriptions/$action', jsonEncode(body), (answer) {
+      _changing--;
+      final said = _subscriptions(answer);
+      if (said.ok && action == 'subscribe') {
+        final byPhone = others.contains('sms') || others.contains('whatsapp');
+        identify(email: others.contains('email') ? email : null, phone: byPhone ? phone : null);
+      }
+      final wrong = said.errors['server'];
+      if (wrong != null) log('The subscription wasn’t taken ($wrong).');
+      done(QuickSendSubscriptions(
+        ok: said.ok,
+        channels: {...said.channels, ...push},
+        whatsappUrl: said.whatsappUrl,
+        errors: said.errors,
+      ));
+    });
+  }
+
+  /// The notifications of this phone, which only the app can turn off without its settings.
+  String _mute(bool muted) {
+    _state.muted = muted;
+    if (_state.device != null) {
+      save(_state);
+      _work();
+    }
+    if (muted) return 'unsubscribed';
+    final device = _state.device;
+
+    return device == null
+        ? 'unavailable'
+        : device.enabled
+            ? 'subscribed'
+            : 'denied';
+  }
+
+  static QuickSendSubscriptions _subscriptions(Answer answer) {
+    final reply = _read(answer.body);
+    final channels = reply?['channels'];
+    if (answer.status == 200 && channels is Map<String, dynamic>) {
+      final url = channels.values.map((of) => of is Map ? _filled(of['url']) : null).nonNulls.firstOrNull;
+
+      return QuickSendSubscriptions(
+        ok: true,
+        channels: {
+          for (final MapEntry(:key, :value) in channels.entries)
+            if (value is Map) key: '${value['status'] ?? ''}',
+        },
+        whatsappUrl: url == null ? null : Uri.tryParse(url),
+      );
+    }
+    final said = reply?['errors'];
+    final errors = {
+      if (said is Map<String, dynamic>)
+        for (final MapEntry(:key, :value) in said.entries)
+          if (value is String) key: value,
+    };
+
+    return QuickSendSubscriptions(
+      ok: false,
+      errors: errors.isNotEmpty
+          ? errors
+          : answer.status == 0
+              ? const {'network': 'No internet connection.'}
+              : {'server': 'HTTP ${answer.status}'},
+    );
+  }
+
   /// Counts the click and gives the link of the notification; null when it isn't one of ours.
   String? pushOpened(Map<String, Object?> data) {
     final push = readPush(data);
@@ -333,7 +489,9 @@ class Engine {
     for (final (_, call) in calls) {
       if (call is _Push) device = SavedDevice(call.kind, call.id, enabled: call.enabled);
     }
-    _state = Saved()..device = device;
+    _state = Saved()
+      ..device = device
+      ..muted = device != null && _state.muted;
     _hurry = false;
     _flushAt = _retryAt = _failures = 0;
     if (device != null) _state.visitor = _newVisitor();
@@ -716,8 +874,10 @@ class Engine {
   String get _deviceSignature {
     final device = _state.device;
 
-    return device == null ? '' : '${device.kind}:${device.id}|${device.enabled}|${app.version}|${_state.visitor}';
+    return device == null ? '' : '${device.kind}:${device.id}|$_reachable|${app.version}|${_state.visitor}';
   }
+
+  bool get _reachable => (_state.device?.enabled ?? false) && !_state.muted;
 
   bool get _deviceDue {
     final device = _state.device;
@@ -738,7 +898,7 @@ class Engine {
         'key': key,
         device.kind: device.id,
         'platform': app.platform,
-        'enabled': device.enabled,
+        'enabled': _reachable,
         'app_id': app.id,
         'app_version': app.version,
         'visitor': _state.visitor,

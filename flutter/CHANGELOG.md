@@ -1,3 +1,8 @@
+## 1.4.0
+
+- `subscribe` and `unsubscribe`, for a subscription screen in your app: email, SMS, WhatsApp and this app’s notifications, with the status of each one.
+- `subscriptions` tells what a customer signed by your server is subscribed to, for a preferences screen.
+
 ## 1.3.0
 
 - The close button and “Copied”, in in-app messages, are in the language of your shop in QuickSend.

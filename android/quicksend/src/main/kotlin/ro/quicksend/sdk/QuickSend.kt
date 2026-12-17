@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.io.File
 import java.io.IOException
@@ -18,7 +20,7 @@ import java.util.concurrent.TimeUnit
 /**
  * QuickSend in an Android app: the same events as on the site, who the customer is, the phone's
  * registration for push, and the messages shown in the app. Nothing here throws or waits: the work is
- * done on its own thread.
+ * done on its own thread. Only the subscriptions have an answer, on the main thread.
  *
  * ```
  * QuickSend.start(this, "CHEIA_DE_TRACKING")
@@ -38,8 +40,33 @@ public object QuickSend {
         WAIT,
     }
 
+    public enum class Channel {
+        EMAIL, SMS, WHATSAPP,
+
+        /** This phone's notifications. */
+        PUSH,
+    }
+
+    /** Whom your own server signed for, as for the loyalty widget: [at] in seconds, [signature] the HMAC-SHA256 of `email|at`. */
+    public class Customer(public val email: String, public val at: Long, public val signature: String)
+
+    /**
+     * What became of it.
+     *
+     * @property channels the status of each channel: `subscribed`, `pending` (a link to tap, in an email or an SMS), `open` (WhatsApp,
+     * at [whatsappUrl]), `unsubscribed`, `none`, `unavailable`, `refused`, `denied`.
+     * @property errors the words to show, by field, in the shop's language; `network` and `server` are the SDK's own.
+     */
+    public class Subscriptions(public val ok: Boolean, public val channels: Map<String, String> = emptyMap(), public val whatsappUrl: String? = null, public val errors: Map<String, String> = emptyMap())
+
+    /** On the main thread. */
+    public fun interface SubscriptionsListener {
+        public fun done(said: Subscriptions)
+    }
+
     @Volatile
     private var current: Client? = null
+    private var application: Context? = null
 
     /**
      * Once, in the Application's onCreate.
@@ -54,6 +81,7 @@ public object QuickSend {
         synchronized(this) {
             if (current != null) return
             val application = context.applicationContext
+            this.application = application
             val installed = version ?: try {
                 application.packageManager.getPackageInfo(application.packageName, 0).versionName
             } catch (_: Exception) {
@@ -110,6 +138,45 @@ public object QuickSend {
     @JvmStatic
     @JvmOverloads
     public fun setPushToken(token: String, enabled: Boolean = true) { run { it.setPush("token", token, enabled) } }
+
+    /**
+     * Somebody subscribes, from a screen of the app. The email may ask for a click, an SMS always does, and for WhatsApp the chat
+     * opens with the word already written ([open] = false leaves `whatsappUrl` to you).
+     *
+     * @param text what they read and agreed to, kept as the proof.
+     */
+    @JvmStatic
+    @JvmOverloads
+    public fun subscribe(
+        channels: List<Channel>, email: String? = null, phone: String? = null, firstName: String? = null, lastName: String? = null, text: String? = null,
+        customer: Customer? = null, open: Boolean = true, done: SubscriptionsListener? = null,
+    ) {
+        val who = Subscriber(email, phone, firstName, lastName, channels.map { it.name.lowercase(java.util.Locale.ROOT) }, text, customer)
+        run { engine ->
+            engine.subscribe(who) { said ->
+                main.post {
+                    if (open && said.whatsappUrl != null) application?.let { MessagePresenter.open(it, said.whatsappUrl) }
+                    done?.done(said)
+                }
+            }
+        }
+    }
+
+    /** Somebody leaves, at once: from the [channels] named, or from all of the email or the phone given. */
+    @JvmStatic
+    @JvmOverloads
+    public fun unsubscribe(email: String? = null, phone: String? = null, channels: List<Channel> = emptyList(), customer: Customer? = null, done: SubscriptionsListener? = null) {
+        val who = Subscriber(email, phone, channels = channels.map { it.name.lowercase(java.util.Locale.ROOT) }, customer = customer)
+        run { engine -> engine.unsubscribe(who) { said -> main.post { done?.done(said) } } }
+    }
+
+    /** What the customer your server signed for is subscribed to, for a screen of preferences. */
+    @JvmStatic
+    public fun subscriptions(customer: Customer, done: SubscriptionsListener) {
+        run { engine -> engine.subscriptions(customer) { said -> main.post { done.done(said) } } }
+    }
+
+    private val main: Handler by lazy { Handler(Looper.getMainLooper()) }
 
     /**
      * A notification was opened: the click is counted. Gives the link to show in the app, or null
